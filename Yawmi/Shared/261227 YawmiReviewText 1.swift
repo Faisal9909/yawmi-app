@@ -1205,7 +1205,7 @@ private struct ReviewReader {
     }
 }
 
-private extension AppState {
+extension AppState {
     mutating func removeFromPlan(_ id: UUID) {
         guard var p = plan else { return }
         p.blocks.removeAll { $0.taskID == id }
