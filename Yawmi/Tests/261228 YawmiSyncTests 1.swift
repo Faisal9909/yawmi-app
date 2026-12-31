@@ -87,6 +87,7 @@ final class YawmiSyncTests: XCTestCase {
         config.protocolClasses = [FakeGitHub.self]
         let sync = DataSync(session: URLSession(configuration: config), defaults: defaults, token: { "github_pat_test" })
         sync.state = { self.state }
+        sync.applyWork = { if let next = WorkList.apply($0, to: self.state) { self.state = next } }
         return sync
     }
 
@@ -136,6 +137,47 @@ final class YawmiSyncTests: XCTestCase {
         await reopened.now()
         XCTAssertEqual(reopened.proposals.count, 1)
         XCTAssertTrue(reopened.proposals[0].block.contains("مهمة ثانية"))
+    }
+
+    private func work(_ lines: String) -> String { "2026-12-31 18:30\n\n# أعمالي\n\(lines)\n# نهاية أعمالي\n" }
+    private var workTasks: [TaskItem] {
+        guard let list = state.lists.first(where: { $0.name == WorkList.name }) else { return [] }
+        return state.tasks.filter { $0.listID == list.id }
+    }
+
+    func testWorkListArrivesAloneAndCompletionReturnsToWorkOS() async throws {
+        let mine = state.addTask(title: "مهمتي", listID: state.listID(.week), minutes: nil, toToday: false)
+        FakeGitHub.put("work.md", work("- [ ] مراجعة الاستراتيجية\n- [ ] سماع العينة"), branch: "workos")
+        let sync = makeSync()
+        await sync.now()
+        XCTAssertTrue(sync.proposals.isEmpty)
+        XCTAssertEqual(workTasks.map(\.title), ["مراجعة الاستراتيجية", "سماع العينة"])
+        XCTAssertTrue(FakeGitHub.files["main"]?["yawmi.md"]?.text.contains("سماع العينة") == true)
+        // الإنجاز في التطبيق يصل في «المنجز»، والحذف لا يصل
+        state.complete(taskID: workTasks[0].id)
+        await sync.now()
+        let sent = try XCTUnwrap(FakeGitHub.files["main"]?["yawmi.md"]?.text)
+        XCTAssertTrue(sent.contains("| أعمالي | مراجعة الاستراتيجية)"))
+        XCTAssertTrue(ReviewText.apply(sent, to: state).problems.isEmpty)
+        // ملف قديم ما زال يعدّها مفتوحة لا يعيدها
+        FakeGitHub.put("work.md", work("- [ ] مراجعة الاستراتيجية\n- [x] سماع العينة\n- [ ] تجربة التطبيق"), branch: "workos")
+        await sync.now()
+        XCTAssertEqual(workTasks.filter { !$0.isDone }.map(\.title), ["تجربة التطبيق"])
+        XCTAssertEqual(workTasks.count, 3)
+        XCTAssertNotNil(state.task(mine.id))
+    }
+
+    func testWorkListTouchesOnlyItsOwnTasksAndRejectsBrokenFiles() {
+        _ = state.addTask(title: "تجربة", listID: state.listID(.week), minutes: nil, toToday: false)
+        state = WorkList.apply(work("- [ ] تجربة"), to: state)!
+        let list = state.lists.first { $0.name == WorkList.name }!.id
+        _ = state.addTask(title: "أضفتها بنفسي", listID: list, minutes: nil, toToday: false)
+        state = WorkList.apply(work("- [-] تجربة"), to: state)!
+        XCTAssertEqual(workTasks.map(\.title), ["أضفتها بنفسي"])
+        XCTAssertTrue(state.tasks.contains { $0.title == "تجربة" })
+        XCTAssertNil(WorkList.apply(work("- [-] تجربة"), to: state))
+        XCTAssertNil(WorkList.parse("# أعمالي\n- [ ] ناقص"))
+        XCTAssertNil(WorkList.parse(work("- حذف كل شيء")))
     }
 
     func testUnfinishedProposalIsNotShown() async {

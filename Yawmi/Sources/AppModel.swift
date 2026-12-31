@@ -60,6 +60,10 @@ final class AppModel: ObservableObject {
         state = initialState ?? Store.load()
         guard persists else { return }
         sync.state = { [weak self] in self?.state }
+        sync.applyWork = { [weak self] text in
+            guard let self, let next = WorkList.apply(text, to: self.state) else { return }
+            self.update { $0 = next }
+        }
         if let data = try? Data(contentsOf: reviewBackupURL) {
             reviewBackup = try? JSONDecoder().decode(AppState.self, from: data)
         }

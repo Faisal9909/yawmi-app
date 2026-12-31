@@ -110,6 +110,8 @@ final class DataSync: ObservableObject {
     @Published private(set) var isConnected: Bool
 
     var state: (() -> AppState?)?
+    /// يطبّق تذاكر WorkOS على قائمة «أعمالي» وحدها
+    var applyWork: ((String) -> Void)?
     private var token: String?
     private let session: URLSession
     private let defaults: UserDefaults
@@ -175,7 +177,7 @@ final class DataSync: ObservableObject {
     }
 
     private func forget() {
-        for key in ["syncPushed", "syncSettled", "syncHandled"] { defaults.removeObject(forKey: key) }
+        for key in ["syncPushed", "syncSettled", "syncHandled", "syncWork"] { defaults.removeObject(forKey: key) }
         proposals = []
         error = nil
         lastSync = nil
@@ -244,6 +246,12 @@ final class DataSync: ObservableObject {
 
     private func pull(_ store: GitHubStore) async throws {
         let heads = try await store.branches()
+        if let head = heads[WorkList.branch], head != defaults.string(forKey: "syncWork"), let applyWork {
+            let file = try await store.file(WorkList.path, branch: WorkList.branch)
+            guard token == store.token else { return }
+            if let file { applyWork(file.text) }
+            defaults.set(head, forKey: "syncWork")
+        }
         var checked = settled.filter { heads[$0.key] != nil }
         var found: [SyncProposal] = []
         for (branch, head) in heads.sorted(by: { $0.key < $1.key }) where checked[branch] != head {

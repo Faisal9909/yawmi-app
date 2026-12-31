@@ -75,7 +75,7 @@ enum ReviewText {
             parts.append("(الستريك \(state.accountability.streak(item.id, now: now))\(marked))")
             out.append(parts.joined(separator: " | "))
         }
-        out += dayLines(state, codes: codes, now: now) + settingLines(state, codes: codes) + ["", endMark]
+        out += dayLines(state, codes: codes, now: now) + doneLines(state, now: now) + settingLines(state, codes: codes) + ["", endMark]
         return out.joined(separator: "\n")
     }
 
@@ -165,6 +165,8 @@ enum ReviewText {
 
         - `yawmi.md` نسخة من قوائمي وأهدافي ومحاسبتي وجدول اليوم والإعدادات. يكتبها التطبيق وحده، فلا تعدّلها ولا تعدّل هذا الملف.
         - `changes.md` تكتب فيه تعديلاتك، ويقرؤه التطبيق من أي فرع ويعرضها عليّ قبل تطبيقها.
+        - قسم «المنجز» في `yawmi.md` ما أنجزته في آخر 14 يومًا من المهام غير المتكررة. ما اختفى من القوائم ولم يظهر فيه حُذف ولم يُنجز.
+        - قائمة «أعمالي» تذاكر من WorkOS، يكتبها في `work.md` على فرع `workos` وتُطبَّق وحدها. لا تعدّلها من `changes.md`.
 
         ## مع كل طلب
         1. اجلب آخر نسخة أولًا، فقد تتغير أثناء المحادثة: `git fetch origin` ثم اقرأ `yawmi.md` من الفرع الافتراضي على `origin`.
@@ -416,6 +418,7 @@ private struct ReviewReader {
         case "القوائم": section = .lists
         case "الاهداف", "اهدافي": section = .goals
         case "المحاسبه", "محاسبه اليوم": section = .account
+        case "المنجز": section = .skipped // للاطلاع فقط
         default:
             // حالة القسم تبقى بعد إلغاء السطر، فلا تُقرأ أسطره في القسم السابق
             section = .unknown
