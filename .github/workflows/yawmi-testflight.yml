@@ -1,0 +1,95 @@
+# يبني «يومي» على ماك سحابي ويرفعه لـ TestFlight.
+# يشتغل لما ينرفع وسم يبدأ بـ yawmi-v (مثل yawmi-v1.0-1)، أو يدوياً.
+# يحتاج 3 أسرار في المستودع: ASC_KEY_ID و ASC_ISSUER_ID و ASC_KEY_P8 (محتوى ملف .p8 كامل).
+name: Yawmi TestFlight
+
+on:
+  push:
+    tags: ['yawmi-v*']
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: Yawmi
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            /Yawmi/
+          sparse-checkout-cone-mode: false
+
+      - name: Check secrets
+        run: |
+          if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ]; then
+            echo "::error::Add ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 in Settings > Secrets > Actions"; exit 1
+          fi
+
+      - name: Generate Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+
+      - name: App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+
+      # توقيع مؤقت (ad-hoc) عشان صلاحيات App Group تنحفظ داخل الأرشيف،
+      # وبعدها Xcode يعيد التوقيع بشهادة التوزيع السحابية وقت التصدير.
+      - name: Archive
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project Yawmi.xcodeproj \
+            -scheme Yawmi \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Yawmi.xcarchive" \
+            CURRENT_PROJECT_VERSION=$((1000 + ${{ github.run_number }})) \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_REQUIRED=NO \
+            PROVISIONING_PROFILE_SPECIFIER= \
+            | tail -n 40
+
+      - name: Export signed IPA (cloud signing)
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Yawmi.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8 \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+
+      - name: Show entitlements
+        run: |
+          cd "$RUNNER_TEMP/export"
+          unzip -q -o *.ipa -d ipa
+          codesign -d --entitlements :- ipa/Payload/*.app || true
+          codesign -d --entitlements :- ipa/Payload/*.app/PlugIns/*.appex || true
+
+      - name: Upload to TestFlight
+        run: |
+          xcrun altool --upload-app -t ios \
+            -f "$(ls "$RUNNER_TEMP"/export/*.ipa)" \
+            --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+
+      - name: Remove key
+        if: always()
+        working-directory: .
+        run: rm -rf ~/.appstoreconnect

@@ -1,0 +1,108 @@
+# XcodeGen يولّد مشروع Xcode من هذا الملف داخل GitHub Actions (ما نحتاج ماك)
+name: Yawmi
+options:
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 3YD9HVBSBL
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.9"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Yawmi:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Shared
+      - Resources
+      # ملف الخصوصية: يشرح لـ Apple سبب استعمال UserDefaults (داخل التطبيق ومع الودجت عبر App Group)
+      - path: Privacy/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - target: YawmiWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alasbali.yawmi
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: Support/Yawmi.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.alasbali.yawmi
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: يومي
+        CFBundleDevelopmentRegion: ar
+        CFBundleLocalizations:
+          - ar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.alasbali.yawmi
+            CFBundleURLSchemes:
+              - yawmi
+        NSLocationWhenInUseUsageDescription: نحدّد موقعك مرة واحدة لحساب أوقات الصلاة.
+        NSAlarmKitUsageDescription: يضبط «يومي» منبهات النظام للصلوات والمواعيد التي تختارها.
+
+  YawmiWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+      - path: Privacy/Widgets/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alasbali.yawmi.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+    entitlements:
+      path: Support/YawmiWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.alasbali.yawmi
+    info:
+      path: Support/YawmiWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: يومي
+        CFBundleDevelopmentRegion: ar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  YawmiTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+    dependencies:
+      - target: Yawmi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alasbali.yawmi.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Yawmi:
+    build:
+      targets:
+        Yawmi: all
+        YawmiTests: [test]
+    test:
+      targets:
+        - YawmiTests

@@ -1,0 +1,70 @@
+# يتأكد إن تطبيق «يومي» يتجمّع مع كل رفع يمس مجلد Yawmi (بدون توقيع وبدون مفاتيح).
+name: Yawmi build check
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'Yawmi/**'
+      - '.github/workflows/yawmi-*.yml'
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: Yawmi
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            /Yawmi/
+          sparse-checkout-cone-mode: false
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build (iOS Simulator, no signing)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Yawmi.xcodeproj \
+            -scheme Yawmi \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Upload log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: Yawmi/build.log
+      - name: Run regression tests on an available iPhone simulator
+        run: |
+          set -o pipefail
+          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; devices=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime,group in devices.items() if "iOS" in runtime for d in group if "iPhone" in d["name"]))')
+          xcodebuild test \
+            -project Yawmi.xcodeproj \
+            -scheme Yawmi \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-test-results
+          path: Yawmi/TestResults.xcresult
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: /tmp/yawmi-shots
+          if-no-files-found: warn
