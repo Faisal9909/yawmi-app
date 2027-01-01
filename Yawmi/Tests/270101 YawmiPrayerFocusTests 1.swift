@@ -45,6 +45,35 @@ final class YawmiPrayerFocusTests: XCTestCase {
         XCTAssertEqual(state.plan?.completedRoutines, [slot.routineID(.preparation)])
     }
 
+    func testBusySnoozeComesBackThenRepeatsEvenAfterIqama() throws {
+        var state = AppState.initial()
+        let slot = try maghrib(state)
+        let pressed = slot.iqama.addingTimeInterval(-120)
+        state.snoozeFocus(slot.focusKey, minutes: 10, now: pressed)
+        let back = pressed.addingTimeInterval(600)
+        XCTAssertEqual(state.focusRings(after: pressed).filter { $0.key == slot.focusKey }.map(\.date), [0, 300, 600].map { back.addingTimeInterval($0) })
+        XCTAssertNotNil(state.currentFocus(at: back))
+        state.markFocusReady(slot.focusKey, now: back)
+        XCTAssertFalse(state.focusRings(after: pressed).contains { $0.key == slot.focusKey })
+    }
+
+    func testStopButtonPausesBeforeIqamaAndEndsAfterIt() throws {
+        var state = AppState.initial()
+        let slot = try maghrib(state)
+        state.pauseFocus(slot.focusKey, now: slot.start)
+        XCTAssertEqual(state.focus.snoozed[slot.focusKey], slot.start.addingTimeInterval(300))
+        state.pauseFocus(slot.focusKey, now: slot.iqama.addingTimeInterval(60))
+        XCTAssertFalse(state.focusRings(after: slot.start).contains { $0.key == slot.focusKey })
+        XCTAssertTrue(state.focusRings(after: slot.start).contains { $0.key.hasPrefix("isha") })
+    }
+
+    func testSnoozeBeyondPrayerTimeDoesNotRing() throws {
+        var state = AppState.initial()
+        let slot = try maghrib(state)
+        state.snoozeFocus(slot.focusKey, minutes: 15, now: state.focusLimit(slot).addingTimeInterval(-60))
+        XCTAssertTrue(state.focus.skipped.contains(slot.focusKey))
+    }
+
     func testOffSwitches() {
         var state = AppState.initial()
         state.settings.prayerAlerts = false

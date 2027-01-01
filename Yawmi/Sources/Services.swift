@@ -78,6 +78,8 @@ enum Notifier {
     static let accountPrefix = "account-"
     static let readyAction = "YAWMI_READY"
     static let focusCategory = "YAWMI_FOCUS"
+    static let focusSnoozePrefix = "YAWMI_FOCUS_SNOOZE_"
+    static let focusSkipAction = "YAWMI_FOCUS_SKIP"
 
     static func registerCategories() {
         let done = UNNotificationAction(identifier: doneAction, title: "أنجزتها", options: [])
@@ -86,7 +88,10 @@ enum Notifier {
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: taskCategory, actions: [done, snooze], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: focusCategory, actions: [
-                UNNotificationAction(identifier: readyAction, title: "قمت أستعد", options: [.foreground])
+                UNNotificationAction(identifier: readyAction, title: "قمت أستعد", options: [.foreground]),
+                UNNotificationAction(identifier: focusSnoozePrefix + "5", title: "مشغول، بعد 5 دقائق", options: []),
+                UNNotificationAction(identifier: focusSnoozePrefix + "10", title: "مشغول، بعد 10 دقائق", options: []),
+                UNNotificationAction(identifier: focusSkipAction, title: "لا تنبّهني لهذه الصلاة", options: [])
             ], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: reminderCategory, actions: [snooze], intentIdentifiers: [], options: []),
         ])
@@ -145,7 +150,7 @@ enum Notifier {
             // وبلا منبه النظام يعود الإشعار كل دقيقتين.
             for ring in state.focusRings(after: now, days: 2) where !alarmed || ring.isFirst {
                 list.append(request(id: "focus-\(Int(ring.date.timeIntervalSince1970))", title: ring.title,
-                                    body: "اضغط «قمت أستعد» واختر دعاءك.", at: ring.date, silent: alarmed, focus: ring.key))
+                                    body: "اضغط للاستعداد واختيار دعائك، أو اضغط مطولًا للتأجيل.", at: ring.date, silent: alarmed, focus: ring.key))
             }
             for p in slots {
                 let focused = state.focus.covers(p)
@@ -153,9 +158,10 @@ enum Notifier {
                 func add(_ id: String, _ title: String, _ body: String, _ date: Date, _ moment: PrayerAlarmMoment) {
                     if focused && moment == .preparation { return }
                     if focused && moment == .supplications {
+                        if state.focus.skipped.contains(p.focusKey) { return }
                         // اخترت دعاءك: تذكير به بلا صوت. لم تختر: تنبيه يفتح القائمة
                         list.append(request(id: id, title: duas.isEmpty ? title : "دعاؤك لصلاة \(p.title)", body: duas.isEmpty ? body : duas,
-                                            at: date, silent: !duas.isEmpty, focus: p.focusKey))
+                                            at: date, silent: !duas.isEmpty || !state.isFocusReady(p), focus: p.focusKey))
                         return
                     }
                     list.append(request(id: id, title: title, body: body, at: date,
@@ -307,7 +313,21 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         if let key = info["focus"] as? String, response.actionIdentifier != UNNotificationDismissActionIdentifier {
-            let ready = response.actionIdentifier == Notifier.readyAction
+            let action = response.actionIdentifier
+            let minutes = action.hasPrefix(Notifier.focusSnoozePrefix) ? Int(action.dropFirst(Notifier.focusSnoozePrefix.count)) : nil
+            if minutes != nil || action == Notifier.focusSkipAction {
+                Store.mutate { state in
+                    if let minutes { state.snoozeFocus(key, minutes: minutes) } else { state.skipFocus(key) }
+                }
+                Task { @MainActor in
+                    await Notifier.reschedule(Store.load())
+                    if #available(iOS 26.0, *) { await YawmiFocusAlarms.refresh() }
+                    NotificationCenter.default.post(name: YawmiShared.stateChangedNotification, object: nil)
+                    completionHandler()
+                }
+                return
+            }
+            let ready = action == Notifier.readyAction
             Task { @MainActor in
                 PrayerFocusLink.open(key, ready: ready)
                 completionHandler()

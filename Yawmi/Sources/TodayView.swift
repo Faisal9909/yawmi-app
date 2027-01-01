@@ -47,7 +47,12 @@ struct TodayView: View {
                             Button("فهمت") { calendarHintSeen = true }
                         }.padding(.horizontal).padding(.vertical, 4)
                     }
-                    DayCalendarView(plan: plan)
+                    if plan.isClosed {
+                        ContentUnavailableView("أقفلت اليوم", systemImage: "moon.zzz",
+                                               description: Text("جدول اليوم الجديد يظهر \(Fmt.time(plan.dayEnd))."))
+                    } else {
+                        DayCalendarView(plan: plan)
+                    }
                     if !plan.tray.isEmpty { TrayView(plan: plan) }
                 } else {
                     emptyState
@@ -120,6 +125,12 @@ struct TodayView: View {
                         }
                     }
                 }
+            }
+            .task(id: model.plan?.dayEnd) {
+                // التطبيق مفتوح عند نهاية اليوم
+                guard let end = model.plan?.dayEnd, end > Date() else { return }
+                try? await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 1))
+                if !Task.isCancelled { model.rollDayIfNeeded() }
             }
             .navigationDestination(isPresented: $model.showSettings) { SettingsView() }
             .sheet(isPresented: $editingWindow) {

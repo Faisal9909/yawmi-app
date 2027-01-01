@@ -114,8 +114,15 @@ final class AppModel: ObservableObject {
         if persists { Store.save(s); sync.changed() }
     }
 
+    /// يفتح جدول اليوم الجديد بعد نهاية السابق
+    func rollDayIfNeeded(now: Date = Date()) {
+        var next = state
+        if next.rollDay(now: now) { update { $0 = next } }
+    }
+
     func reloadFromDisk() {
         state = Store.load()
+        rollDayIfNeeded()
         sync.changed()
         if UserDefaults.standard.bool(forKey: "openReview") {
             UserDefaults.standard.set(false, forKey: "openReview")
@@ -442,7 +449,7 @@ final class AppModel: ObservableObject {
             for c in result.unplaced { p.trayMinutes[c.taskID.uuidString] = c.minutes }
             p.trayReasons = Dictionary(uniqueKeysWithValues: result.reasons.map { ($0.key.uuidString, $0.value) })
             p.minimumTasks = minimumTasks
-            s.previousPlan = s.plan
+            s.previousPlan = s.planWorthKeeping
             s.plan = p
             s.personal.record(PlanningSignal(kind: .plan, day: p.dayKey, minute: DayMath.minuteOfDay(start),
                                              endMinute: DayMath.minuteOfDay(end)))

@@ -15,7 +15,7 @@ struct NewDaySession: View {
     var body: some View {
         NewDayFlow { proposed in
             var proposed = proposed
-            proposed.previousPlan = baseline.plan
+            proposed.previousPlan = baseline.planWorthKeeping
             let accepted = parent.adoptDraft(proposed, baseline: baseline)
             if !accepted { draft.notice = parent.notice; parent.notice = nil }
             return accepted

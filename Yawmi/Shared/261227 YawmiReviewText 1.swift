@@ -832,7 +832,7 @@ private struct ReviewReader {
                 plan.deferred = last.deferred
                 plan.completedRoutines = last.completedRoutines
             }
-            state.previousPlan = state.plan
+            state.previousPlan = state.planWorthKeeping
             state.plan = plan
             changes.append(.init(kind: .add, title: "بدء اليوم", detail: "من \(ReviewText.clock(plan.start)) إلى \(ReviewText.clock(plan.end))"))
         }

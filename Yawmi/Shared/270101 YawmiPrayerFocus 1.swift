@@ -13,6 +13,8 @@ struct DuaItem: Identifiable, Codable, Hashable {
 struct PrayerFocus: Codable, Equatable {
     static let repeatMinutes = 2
     static let maxRings = 5
+    /// خيارات «مشغول الآن»، وأولها ما يفعله زر إيقاف المنبه
+    static let snoozeOptions = [5, 10, 15]
 
     var prayers: Set<PrayerName> = [.maghrib, .isha]
     var duas: [DuaItem] = PrayerFocus.starterDuas()
@@ -20,6 +22,10 @@ struct PrayerFocus: Codable, Equatable {
     var ready: Set<String> = []
     /// معرّف استعداد الصلاة في يومها ← الأدعية التي اخترتها
     var chosen: [String: [UUID]] = [:]
+    /// معرّف استعداد الصلاة في يومها ← موعد العودة بعد التأجيل
+    var snoozed: [String: Date] = [:]
+    /// صلوات اخترت ألا يرن لها المنبه اليوم
+    var skipped: Set<String> = []
 
     static func starterDuas() -> [DuaItem] {
         ["ربنا آتنا في الدنيا حسنة وفي الآخرة حسنة وقنا عذاب النار",
@@ -35,12 +41,13 @@ struct PrayerFocus: Codable, Equatable {
 }
 
 extension PrayerFocus {
-    enum CodingKeys: String, CodingKey { case prayers, duas, ready, chosen }
+    enum CodingKeys: String, CodingKey { case prayers, duas, ready, chosen, snoozed, skipped }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = PrayerFocus()
         self.init(prayers: c.value(.prayers, d.prayers), duas: c.value(.duas, d.duas),
-                  ready: c.value(.ready, []), chosen: c.value(.chosen, [:]))
+                  ready: c.value(.ready, []), chosen: c.value(.chosen, [:]),
+                  snoozed: c.value(.snoozed, [:]), skipped: c.value(.skipped, []))
     }
 
     func covers(_ slot: PrayerSlot) -> Bool {
@@ -64,6 +71,8 @@ extension PrayerFocus {
         let oldest = DayMath.dayKey(DayMath.addDays(-7, to: now))
         ready = ready.filter { $0.suffix(10) >= oldest }
         chosen = chosen.filter { $0.key.suffix(10) >= oldest }
+        snoozed = snoozed.filter { $0.key.suffix(10) >= oldest }
+        skipped = skipped.filter { $0.suffix(10) >= oldest }
     }
 }
 
@@ -92,15 +101,27 @@ extension AppState {
         PrayerCalculator.slots(from: start, to: end, settings: settings.prayer, travel: settings.travel).filter(focus.covers)
     }
 
+    /// خروج وقت الصلاة، وبعده لا معنى للتأجيل
+    func focusLimit(_ slot: PrayerSlot) -> Date {
+        PrayerCalculator.windowEnd(of: slot.secondaryName ?? slot.name, after: slot.iqama, settings: settings.prayer)
+    }
+
+    /// الرنات: كل دقيقتين قبل الإقامة، وبعد التأجيل تعود في موعدها ثم كل خمس دقائق مرتين
+    func focusTimes(_ slot: PrayerSlot) -> [Date] {
+        guard let back = focus.snoozed[slot.focusKey] else { return slot.focusRings }
+        return [0, 300, 600].map { back.addingTimeInterval($0) }.filter { $0 < focusLimit(slot) }
+    }
+
     func isFocusReady(_ slot: PrayerSlot) -> Bool {
         let done = plan?.completedRoutines ?? []
-        return focus.ready.contains(slot.focusKey) || done.contains(slot.focusKey) || done.contains(slot.routineID(.iqama))
+        return focus.skipped.contains(slot.focusKey) || focus.ready.contains(slot.focusKey) || done.contains(slot.focusKey) || done.contains(slot.routineID(.iqama))
     }
 
     /// الصلاة التي حان الاستعداد لها، وتبقى ربع ساعة بعد الإقامة
     func currentFocus(at now: Date) -> PrayerSlot? {
-        focusSlots(from: now.addingTimeInterval(-3600), to: now.addingTimeInterval(7200)).first {
-            $0.focusStart <= now && now < $0.iqama.addingTimeInterval(15 * 60)
+        focusSlots(from: now.addingTimeInterval(-3 * 3600), to: now.addingTimeInterval(7200)).first {
+            let last = max($0.iqama, focus.snoozed[$0.focusKey] ?? .distantPast).addingTimeInterval(15 * 60)
+            return !focus.skipped.contains($0.focusKey) && $0.focusStart <= now && now < last
         }
     }
 
@@ -112,11 +133,12 @@ extension AppState {
     /// رنات الأيام القادمة. التكرار يُجهَّز ليومين فقط حتى لا يمتلئ حد النظام
     func focusRings(after now: Date, days: Int = 7) -> [FocusRing] {
         guard settings.prayerAlerts, settings.prayer.enabled else { return [] }
-        return focusSlots(from: now, to: DayMath.addDays(days, to: now)).filter { !isFocusReady($0) }.flatMap { slot in
-            slot.focusRings.enumerated().compactMap { index, date in
+        // المؤجلة قد تعود بعد الإقامة
+        return focusSlots(from: now.addingTimeInterval(-3 * 3600), to: DayMath.addDays(days, to: now)).filter { !isFocusReady($0) }.flatMap { slot in
+            focusTimes(slot).enumerated().compactMap { index, date in
                 guard date > now, index == 0 || date < DayMath.addDays(2, to: now) else { return nil }
                 let left = DayMath.minutes(from: date, to: slot.iqama)
-                return FocusRing(key: slot.focusKey, date: date, title: "صلاة \(slot.title) · بقي \(Fmt.num(left)) دقائق", isFirst: index == 0)
+                return FocusRing(key: slot.focusKey, date: date, title: "صلاة \(slot.title) · " + (left > 0 ? "بقي \(Fmt.num(left)) دقائق" : "حان وقتها"), isFirst: index == 0)
             }
         }
     }
@@ -124,7 +146,32 @@ extension AppState {
     mutating func markFocusReady(_ key: String, now: Date = Date()) {
         focus.prune(now: now)
         focus.ready.insert(key)
+        focus.snoozed[key] = nil
         if let plan { setRoutineDone(key, planID: plan.id, done: true) }
+    }
+
+    /// «مشغول الآن»: يعود بعد دقائق. إن كان وقت الصلاة سيخرج قبلها لا يعود
+    mutating func snoozeFocus(_ key: String, minutes: Int, now: Date = Date()) {
+        guard let slot = focusSlot(key: key, now: now), !isFocusReady(slot) else { return }
+        focus.prune(now: now)
+        let back = now.addingTimeInterval(Double(minutes) * 60)
+        if back < focusLimit(slot) { focus.snoozed[key] = back } else { focus.skipped.insert(key) }
+    }
+
+    /// زر «إيقاف» في المنبه: هدنة خمس دقائق قبل الإقامة، وبعدها يتوقف
+    mutating func pauseFocus(_ key: String, now: Date = Date()) {
+        guard let slot = focusSlot(key: key, now: now) else { return }
+        if now < slot.iqama {
+            snoozeFocus(key, minutes: PrayerFocus.snoozeOptions[0], now: now)
+        } else {
+            skipFocus(key, now: now)
+        }
+    }
+
+    mutating func skipFocus(_ key: String, now: Date = Date()) {
+        focus.prune(now: now)
+        focus.skipped.insert(key)
+        focus.snoozed[key] = nil
     }
 
     /// يختار الدعاء أو يلغي اختياره. الاختيار يعني أنك قمت

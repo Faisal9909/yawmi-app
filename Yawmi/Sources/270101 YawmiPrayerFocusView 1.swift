@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: - منبه الاستعداد
 
-/// زر «قمت أستعد»: يوقف بقية الرنات ويفتح اختيار الدعاء
+/// زر «قمت أو مشغول»: يهدئ الرنات ويفتح الخيارات: قمت، أو أجّل، أو اختر الدعاء
 @available(iOS 26.0, *)
 struct ReadyForPrayerIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "قمت أستعد للصلاة"
@@ -23,8 +23,31 @@ struct ReadyForPrayerIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarmID) { try? AlarmManager.shared.stop(id: id) }
-        await PrayerFocusLink.open(key, ready: true)
+        let focusKey = key
+        Store.mutate { $0.pauseFocus(focusKey) }
+        await PrayerFocusLink.open(key, ready: false)
         await YawmiFocusAlarms.refresh()
+        return .result()
+    }
+}
+
+/// زر الإيقاف: يهدأ خمس دقائق بدل أن يعود بعد دقيقتين، دون فتح التطبيق
+@available(iOS 26.0, *)
+struct PausePrayerFocusIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "أوقف منبه الاستعداد مؤقتًا"
+    static var isDiscoverable = false
+    @Parameter(title: "الصلاة") var key: String
+
+    init() {}
+    init(key: String) { self.key = key }
+
+    func perform() async throws -> some IntentResult {
+        let focusKey = key
+        Store.mutate { $0.pauseFocus(focusKey) }
+        NotificationCenter.default.post(name: YawmiShared.stateChangedNotification, object: nil)
+        await YawmiFocusAlarms.refresh()
+        await YawmiDailyAlarms.refresh()
+        await YawmiAccountAlarms.refresh()
         return .result()
     }
 }
@@ -96,7 +119,7 @@ enum YawmiFocusAlarms {
 
     private static func configuration(id: UUID, ring: FocusRing) -> AlarmManager.AlarmConfiguration<YawmiAlarmMetadata> {
         let title = LocalizedStringResource(stringLiteral: ring.title)
-        let ready = AlarmButton(text: "قمت أستعد", textColor: .white, systemImageName: "figure.walk")
+        let ready = AlarmButton(text: "قمت / أجّل", textColor: .white, systemImageName: "figure.walk")
         let alert: AlarmPresentation.Alert
         if #available(iOS 26.1, *) {
             alert = .init(title: title, secondaryButton: ready, secondaryButtonBehavior: .custom)
@@ -105,7 +128,7 @@ enum YawmiFocusAlarms {
                           secondaryButton: ready, secondaryButtonBehavior: .custom)
         }
         let attributes = AlarmAttributes(presentation: AlarmPresentation(alert: alert), metadata: YawmiAlarmMetadata(), tintColor: .teal)
-        return .alarm(schedule: .fixed(ring.date), attributes: attributes, stopIntent: ReplenishYawmiAlarmsIntent(),
+        return .alarm(schedule: .fixed(ring.date), attributes: attributes, stopIntent: PausePrayerFocusIntent(key: ring.key),
                       secondaryIntent: ReadyForPrayerIntent(alarmID: id, key: ring.key), sound: .default)
     }
 }
@@ -149,6 +172,7 @@ struct DuaPickerView: View {
                                 .font(.headline)
                         }
                     }
+                    if !model.state.isFocusReady(slot) { busySection }
                 }
                 Section("بماذا تدعو؟ اضغط واحدًا أو أكثر") {
                     ForEach(suggested.compactMap { id in focus.duas.first { $0.id == id } }) { row($0, slot: slot) }
@@ -170,6 +194,40 @@ struct DuaPickerView: View {
         }
         // يثبت الترتيب أثناء الاختيار
         .onAppear { if suggested.isEmpty { suggested = focus.suggestions().map(\.id) } }
+    }
+
+    private var busySection: some View {
+        Section {
+            Button { act { $0.markFocusReady(key) } } label: {
+                Label("قمت أستعد", systemImage: "figure.walk").font(.headline).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.teal)
+            HStack {
+                ForEach(PrayerFocus.snoozeOptions, id: \.self) { minutes in
+                    Button("بعد \(Fmt.num(minutes))") {
+                        act { $0.snoozeFocus(key, minutes: minutes) }
+                        dismiss()
+                    }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("ذكّرني بعد \(Fmt.num(minutes)) دقائق")
+                }
+            }
+            Button("لا تنبّهني لهذه الصلاة") {
+                act { $0.skipFocus(key) }
+                dismiss()
+            }
+            .foregroundStyle(.secondary)
+        } header: {
+            Text("مشغول؟ أجّلها بالدقائق")
+        }
+    }
+
+    /// يحفظ ويحدّث المنبهات فورًا
+    private func act(_ change: (inout AppState) -> Void) {
+        model.update(change)
+        model.rescheduleNow()
     }
 
     private func row(_ dua: DuaItem, slot: PrayerSlot?) -> some View {
@@ -254,7 +312,7 @@ struct PrayerFocusSection: View {
         } header: {
             Text("منبه الاستعداد واختيار الدعاء")
         } footer: {
-            Text("يرن عند بدء الاستعداد ويعود كل دقيقتين حتى تضغط «قمت أستعد»، ثم تختار دعاءك. يتطلب المنبه iOS 26 أو أحدث، وتشغيل تنبيهات الصلاة.")
+            Text("يرن عند بدء الاستعداد. «إيقاف» يهدئه خمس دقائق، و«قمت / أجّل» يفتح الخيارات: قمت أستعد، أو التأجيل 5 أو 10 أو 15 دقيقة، أو اختيار دعائك. يتطلب المنبه iOS 26 أو أحدث، وتشغيل تنبيهات الصلاة.")
         }
     }
 }
