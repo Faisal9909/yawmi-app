@@ -142,37 +142,10 @@ struct NewDayFlow: View {
 
     private var sections: [PickSection] {
         let st = model.state
-        let day = window.start
-        var used = Set<UUID>()
-        var out: [PickSection] = []
-
-        func visible(_ t: TaskItem) -> Bool {
-            let pausedForTravel = model.state.settings.travel.isActive && t.pauseInTravel && choices[t.id] != .today
-            return !pausedForTravel && choices[t.id] != .skip && st.kind(of: t).showsInNewDay && st.personal.available(t.id, on: dayKey)
-        }
-
-        if let p = st.plan {
-            let ids = uniq(p.blocks.filter { !$0.isTravel }.map { $0.taskID } + p.tray).filter { id in
-                guard let t = st.task(id) else { return false }
-                return st.isOpen(t) && visible(t)
-            }
-            if !ids.isEmpty { out.append(PickSection(id: "left", title: "لم تُنجز في الخطة السابقة", ids: ids)) }
-            used.formUnion(ids)
-        }
-
-        let recurring = st.tasks.filter {
-            !used.contains($0.id) && $0.isRecurring && $0.lastDoneDay != dayKey && visible($0)
-                && (st.isDueRecurring($0, on: day) || st.personal.deferredUntil[$0.id] == dayKey)
-        }.map(\.id)
-        if !recurring.isEmpty { out.append(PickSection(id: "daily", title: "كل يوم", ids: recurring)) }
-        used.formUnion(recurring)
-
-        for l in st.sortedLists where l.kind.showsInNewDay {
-            let ids = st.tasks.filter { $0.listID == l.id && !used.contains($0.id) && st.isOpen($0) && visible($0) }.map { $0.id }
-            if !ids.isEmpty { out.append(PickSection(id: l.id.uuidString, title: l.name, ids: ids)) }
-            used.formUnion(ids)
-        }
-        return out
+        return st.newDayGroups(on: window.start) { t in
+            let pausedForTravel = st.settings.travel.isActive && t.pauseInTravel && choices[t.id] != .today
+            return !pausedForTravel && choices[t.id] != .skip && st.personal.available(t.id, on: dayKey)
+        }.map { PickSection(id: $0.list.id.uuidString, title: $0.list.name, ids: $0.ids) }
     }
 
     private var picked: [UUID] {
@@ -237,7 +210,7 @@ struct NewDayFlow: View {
         }
     }
 
-    private var availableMinutes: Int { Scheduler.freeMinutes(in: window, busy: model.busy(in: window)) }
+    private var availableMinutes: Int { Scheduler.usableMinutes(in: window, busy: model.busy(in: window)) }
     private var neededMinutes: Int { model.neededMinutes(candidates) }
     private var diff: Int { availableMinutes - neededMinutes }
     private var preview: ScheduleResult {
@@ -487,6 +460,7 @@ struct NewDayFlow: View {
                     }
                     if t.isFixed && (t.travelBefore > 0 || t.travelAfter > 0) { Text("🚗") }
                     if t.priority == .high { Text("❗️") }
+                    if st.leftoverTasks.contains(t.id) && st.isOpen(t) { Text("من الخطة السابقة") }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

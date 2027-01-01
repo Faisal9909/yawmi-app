@@ -123,7 +123,7 @@ struct TodayView: View {
             .navigationDestination(isPresented: $model.showSettings) { SettingsView() }
             .sheet(isPresented: $editingWindow) {
                 if let plan = model.plan {
-                    DayWindowEditor(start: plan.start, end: plan.end).yawmiEnvironment(model)
+                    DayWindowEditor(start: plan.start, end: plan.end, account: model.state.accountability.dueDate(at: plan.start)).yawmiEnvironment(model)
                 }
             }
             .sheet(isPresented: $showingAlarms) {
@@ -400,6 +400,7 @@ struct DayWindowEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var start: Date
     @State var end: Date
+    @State var account: Date
 
     var body: some View {
         NavigationStack {
@@ -407,6 +408,13 @@ struct DayWindowEditor: View {
                 DatePicker("يبدأ يومك", selection: $start, displayedComponents: .hourAndMinute)
                 DatePicker("وقت النوم", selection: $end, displayedComponents: .hourAndMinute)
                 Text(summary).foregroundStyle(.secondary)
+                if !model.state.accountability.active.isEmpty {
+                    Section {
+                        DatePicker("محاسبة اليوم", selection: $account, displayedComponents: .hourAndMinute)
+                    } footer: {
+                        Text("لهذا اليوم وحده. وفي الجدول اضغط عليها مطولًا ثم اسحبها. موعدها اليومي في الإعدادات.")
+                    }
+                }
                 let affected = model.affectedByWindow(start: normalized.0, end: normalized.1)
                 if !affected.isEmpty {
                     Section("ستعود إلى المهام غير المجدولة") {
@@ -429,12 +437,19 @@ struct DayWindowEditor: View {
                     Button("حفظ") {
                         let (s, e) = normalized
                         model.setWindow(start: s, end: e)
+                        moveAccount()
                         dismiss()
                     }
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private func moveAccount() {
+        guard let plan = model.plan else { return }
+        let chosen = Accountability.date(minute: account.minuteOfDay, dayOf: plan.start)
+        if chosen != model.state.accountability.dueDate(at: plan.start) { model.moveAccount(to: chosen) }
     }
 
     private var normalized: (Date, Date) {

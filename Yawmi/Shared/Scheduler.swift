@@ -33,6 +33,9 @@ struct ScheduleResult {
 }
 
 enum Scheduler {
+    /// التوزيع التلقائي يبدأ المهام على ربع ساعة أو مضاعفاته: 8:00 أو 8:15 أو 8:30 أو 8:45
+    static let startStep = 15
+
     static func merge(_ items: [Interval]) -> [Interval] {
         let sorted = items.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
         var out: [Interval] = []
@@ -65,6 +68,14 @@ enum Scheduler {
 
     static func freeMinutes(in window: Interval, busy: [Interval]) -> Int {
         free(in: window, busy: busy).reduce(0) { $0 + $1.minutes }
+    }
+
+    /// الوقت الذي يستطيع التوزيع التلقائي استعماله: كل فراغ يُحسب من أول ربع ساعة فيه
+    static func usableMinutes(in window: Interval, busy: [Interval]) -> Int {
+        free(in: window, busy: busy).reduce(0) { total, slot in
+            let start = DayMath.roundUp(slot.start, step: startStep)
+            return total + (start < slot.end ? DayMath.minutes(from: start, to: slot.end) : 0)
+        }
     }
 
     /// أول تاريخ داخل النافذة يطابق الوقت المفضّل (النافذة قد تتجاوز منتصف الليل)
@@ -127,7 +138,7 @@ enum Scheduler {
         busy: [Interval],
         existingTravel: [Interval] = [],
         gap: Int,
-        snap: Int = 5,
+        snap: Int = startStep,
         notBefore: Date? = nil
     ) -> ScheduleResult {
         var occupied = busy
@@ -226,14 +237,24 @@ enum Scheduler {
         }
 
         // ٥ أثناء التنقل أو المشي
+        let hostStarts = Set(hostFree.map(\.start))
         for c in guests {
             hostFree = hostFree.map { Interval(start: max($0.start, earliest), end: $0.end) }
                 .filter { $0.end > $0.start }
-            if let i = hostFree.firstIndex(where: { $0.minutes >= c.minutes }) {
+            let length = Double(c.minutes) * 60
+            // يبدأ على ربع ساعة إن اتسع له المضيف، وإلا مع بداية التنقل أو المشي نفسه
+            var start = hostFree.map { DayMath.roundUp($0.start, step: snap) }
+            var index = hostFree.indices.first { start[$0].addingTimeInterval(length) <= hostFree[$0].end }
+            if index == nil {
+                start = hostFree.map(\.start)
+                index = hostFree.indices.first { hostFree[$0].minutes >= c.minutes && hostStarts.contains(start[$0]) }
+            }
+            if let i = index {
+                let begins = start[i]
                 let h = hostFree.remove(at: i)
-                placed.append(PlannedBlock(taskID: c.taskID, title: c.title, start: h.start, minutes: c.minutes, colorIndex: c.colorIndex, isMinimum: c.isMinimum))
+                placed.append(PlannedBlock(taskID: c.taskID, title: c.title, start: begins, minutes: c.minutes, colorIndex: c.colorIndex, isMinimum: c.isMinimum))
                 handled.insert(c.taskID)
-                let leftover = Interval(start: h.start.addingTimeInterval(Double(c.minutes) * 60), end: h.end)
+                let leftover = Interval(start: begins.addingTimeInterval(length), end: h.end)
                 if leftover.minutes >= 5 { hostFree.append(leftover) }
             } else if let s = findSlot(after: earliest, minutes: c.minutes, window: window, occupied: occupied, snap: snap) {
                 place(c, at: s)

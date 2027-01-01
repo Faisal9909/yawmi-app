@@ -176,10 +176,10 @@ extension AppModel {
               plan.tray.contains(task.id) else { return [] }
         let total = trayMinutes(task.id)
         guard total >= 30 else { return [] }
-        let start = max(plan.start, DayMath.roundUp(now, step: 5))
+        let start = max(plan.start, DayMath.roundUp(now, step: Scheduler.startStep))
         let occupied = busy(in: plan.window, includeBlocks: true)
         let slots = Scheduler.free(in: Interval(start: start, end: plan.end), busy: occupied).map { slot in
-            Interval(start: DayMath.roundUp(slot.start, step: 5), end: slot.end)
+            Interval(start: DayMath.roundUp(slot.start, step: Scheduler.startStep), end: slot.end)
         }.filter { $0.minutes >= 15 }
         for (index, first) in slots.enumerated() {
             for second in slots.dropFirst(index + 1) {

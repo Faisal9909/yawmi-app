@@ -60,6 +60,27 @@ extension AppState {
         for (slot, task) in zip(slots, sorted) { tasks[slot] = task }
     }
 
+    /// مهام «يوم جديد» مقسومة بقوائمك نفسها: ترتيب القوائم، ثم ترتيب المهام داخل كل قائمة.
+    /// المتكررة وما بقي من الخطة السابقة تظهر في قائمتها، لا في قسم وحدها.
+    func newDayGroups(on day: Date, where visible: (TaskItem) -> Bool) -> [(list: TaskList, ids: [UUID])] {
+        let key = DayMath.dayKey(day)
+        return sortedLists.compactMap { list in
+            guard list.kind.showsInNewDay else { return nil }
+            let ids = openTasks(in: list.id).filter { task in
+                guard visible(task) else { return false }
+                guard task.isRecurring else { return isOpen(task) }
+                return task.lastDoneDay != key && (isDueRecurring(task, on: day) || personal.deferredUntil[task.id] == key)
+            }.map(\.id)
+            return ids.isEmpty ? nil : (list, ids)
+        }
+    }
+
+    /// مهام الخطة السابقة، المجدول منها وما بقي في الدرج
+    var leftoverTasks: Set<UUID> {
+        guard let plan else { return [] }
+        return Set(plan.blocks.filter { !$0.isTravel }.map(\.taskID) + plan.tray)
+    }
+
     func logicalOrder(in listID: UUID) -> [UUID] {
         Self.logicallySorted(openTasks(in: listID)).map(\.id)
     }

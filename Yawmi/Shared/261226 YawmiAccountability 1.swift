@@ -68,9 +68,13 @@ extension Accountability {
 
     /// موعد المحاسبة في يومها. ما قبل الرابعة فجرًا يقع في ليلة اليوم نفسه
     func dueDate(at now: Date) -> Date {
-        let day = Self.day(of: now)
-        let minute = moves[DayMath.dayKey(day)] ?? reminderMinute
-        return DayMath.at(minute: minute, on: minute < Self.dayStartMinute ? DayMath.addDays(1, to: day) : day)
+        Self.date(minute: moves[Self.key(0, now: now)] ?? reminderMinute, dayOf: now)
+    }
+
+    /// الساعة المختارة داخل يوم المحاسبة الذي تقع فيه اللحظة
+    static func date(minute: Int, dayOf reference: Date) -> Date {
+        let day = day(of: reference)
+        return DayMath.at(minute: minute, on: minute < dayStartMinute ? DayMath.addDays(1, to: day) : day)
     }
 
     /// الموعد اليومي. تغييره يلغي نقل الأيام المفردة حتى يسري فورًا
