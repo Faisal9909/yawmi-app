@@ -20,6 +20,7 @@ struct SettingsView: View {
             durationSection
             personalSection
             prayerTimesSection
+            PrayerFocusSection()
             prayerSection
             accountSection
             SyncSection(sync: model.sync)

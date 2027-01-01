@@ -28,6 +28,7 @@ struct TodayView: View {
                     BaynanaTodaySection()
                 }
                 SyncCard(sync: model.sync)
+                PrayerFocusCard()
                 AccountTaskCard()
                 if let plan = model.plan {
                     header(plan)

@@ -94,7 +94,10 @@ enum YawmiDailyAlarms {
         let upgrade = !UserDefaults.standard.bool(forKey: "yawmiSnoozeInDailyAlarms")
         var pending: [(RoutineAlarmAnchor, Date)] = []
         for var rule in rules {
-            let dates = Set(rule.anchor.dates(after: now, days: 7, state: state))
+            // منبه الاستعداد المتكرر يحل محل منبه يومي للموعد نفسه، فلا يرنان معًا
+            let replaced = state.settings.prayerAlerts && state.settings.prayer.enabled
+                && state.focus.prayers.contains { rule.anchor == .prayer($0, .preparation) }
+            let dates = replaced ? [] : Set(rule.anchor.dates(after: now, days: 7, state: state))
             for (id, date) in rule.occurrences {
                 if !active.contains(id) {
                     rule.occurrences.removeValue(forKey: id)
@@ -141,6 +144,7 @@ struct ReplenishYawmiAlarmsIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         await YawmiDailyAlarms.refresh()
         await YawmiAccountAlarms.refresh()
+        await YawmiFocusAlarms.refresh()
         return .result()
     }
 }
@@ -269,7 +273,7 @@ enum YawmiStandaloneAlarms {
         guard !UserDefaults.standard.bool(forKey: upgradedKey),
               manager.authorizationState == .authorized, let alarms = try? manager.alarms else { return }
         let managed = Set(YawmiDailyAlarms.rules.flatMap { $0.occurrences.keys })
-            .union(YawmiAccountAlarms.scheduled.keys).union(SnoozeBook.all().compactMap(\.alarmID))
+            .union(YawmiAccountAlarms.scheduled.keys).union(YawmiFocusAlarms.scheduled.keys).union(SnoozeBook.all().compactMap(\.alarmID))
         let state = Store.load()
         for alarm in alarms where !managed.contains(alarm.id) && alarm.state == .scheduled {
             guard let schedule = alarm.schedule, let label = labels[alarm.id] else { continue }
@@ -455,7 +459,7 @@ private struct SystemAlarmsView: View {
                     if let status { Text(status).foregroundStyle(.secondary) }
                 }
                 Section("المنبهات المضبوطة") {
-                    let managed = Set(rules.flatMap { $0.occurrences.keys }).union(YawmiAccountAlarms.scheduled.keys)
+                    let managed = Set(rules.flatMap { $0.occurrences.keys }).union(YawmiAccountAlarms.scheduled.keys).union(YawmiFocusAlarms.scheduled.keys)
                     let standalone = alarms.filter { !managed.contains($0.id) }
                     let snoozed = SnoozeBook.all()
                     if standalone.isEmpty && rules.isEmpty { Text("لا توجد منبهات نشطة.").foregroundStyle(.secondary) }
@@ -525,6 +529,11 @@ private struct SystemAlarmsView: View {
                 }
                 await YawmiDailyAlarms.refresh()
                 let dates = YawmiDailyAlarms.rules.first { $0.anchor == ruleAnchor }?.occurrences.values.filter { $0 > Date() } ?? []
+                if dates.isEmpty, case .prayer(let name, .preparation) = ruleAnchor, model.state.focus.prayers.contains(name) {
+                    YawmiDailyAlarms.rules.removeAll { $0.anchor == ruleAnchor }
+                    status = "منبه الاستعداد لهذه الصلاة يعمل أصلًا من الإعدادات."
+                    return
+                }
                 if dates.isEmpty {
                     error = "حُفظ التكرار، وتعذر جدولة موعد في النظام الآن."
                     return

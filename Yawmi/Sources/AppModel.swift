@@ -37,6 +37,8 @@ final class AppModel: ObservableObject {
     @Published var goalUpdateText: GoalUpdateText?
     /// يزيد كلما فُتح التطبيق من تنبيه «محاسبة اليوم»
     @Published var accountFocus = 0
+    /// الصلاة المفتوح اختيار أدعيتها
+    @Published var focusTarget: FocusTarget?
     @Published var showReviewPaste = false
     @Published var showSettings = false
     let assistant = AssistantChat()
@@ -123,6 +125,10 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(false, forKey: YawmiAccountReminder.openKey)
             openAccount()
         }
+        if let key = UserDefaults.standard.string(forKey: PrayerFocusLink.openKey) {
+            UserDefaults.standard.removeObject(forKey: PrayerFocusLink.openKey)
+            openFocus(key)
+        }
         scheduleAlerts()
     }
 
@@ -137,6 +143,21 @@ final class AppModel: ObservableObject {
         accountFocus += 1
     }
 
+    /// يفتح اختيار الدعاء من المنبه أو الإشعار. النافذة المفتوحة تُغلق أولًا
+    func openFocus(_ key: String) {
+        let busy = showReview || showQuickAdd || showReviewPaste || openProposal != nil || goalUpdateText != nil
+        showReview = false
+        showQuickAdd = false
+        showReviewPaste = false
+        openProposal = nil
+        goalUpdateText = nil
+        tab = 0
+        Task {
+            if busy { try? await Task.sleep(nanoseconds: 600_000_000) }
+            focusTarget = FocusTarget(id: key)
+        }
+    }
+
     func becameActive() {
         reloadFromDisk()
         if let target = Store.consumeQuickAddRequest() {
@@ -146,6 +167,7 @@ final class AppModel: ObservableObject {
         Task { await sync.now() }
         Task {
             _ = await Notifier.requestAuthorization()
+            if !self.state.focus.prayers.isEmpty { await YawmiAccountReminder.requestIfNeeded() }
             self.rescheduleNow()
         }
     }
@@ -203,6 +225,7 @@ final class AppModel: ObservableObject {
                 await YawmiStandaloneAlarms.addSnoozeToExisting()
                 await YawmiDailyAlarms.refresh()
                 await YawmiAccountAlarms.refresh()
+                await YawmiFocusAlarms.refresh()
             }
         }
     }

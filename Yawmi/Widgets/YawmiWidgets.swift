@@ -1,3 +1,4 @@
+import ActivityKit
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -11,6 +12,36 @@ struct YawmiWidgets: WidgetBundle {
         DailyLayoutWidget()
         QuickAddControl()
         AddTodayControl()
+        PrayerDuaActivity()
+    }
+}
+
+// MARK: - دعاء الصلاة على شاشة القفل
+
+struct PrayerDuaActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: PrayerDuaAttributes.self) { context in
+            VStack(alignment: .leading, spacing: 6) {
+                Text("دعاؤك لصلاة \(context.attributes.prayer) · \(Fmt.time(context.attributes.iqama))")
+                    .font(.caption).foregroundStyle(.secondary)
+                ForEach(context.state.duas.prefix(3), id: \.self) { Text($0).font(.headline).lineLimit(2) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .environment(\.layoutDirection, .rightToLeft)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.bottom) {
+                    Text(context.state.duas.first ?? "").font(.headline).environment(\.layoutDirection, .rightToLeft)
+                }
+            } compactLeading: {
+                Image(systemName: "hands.sparkles.fill")
+            } compactTrailing: {
+                Text(Fmt.time(context.attributes.iqama))
+            } minimal: {
+                Image(systemName: "hands.sparkles.fill")
+            }
+        }
     }
 }
 

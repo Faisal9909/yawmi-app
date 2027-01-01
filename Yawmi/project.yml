@@ -55,6 +55,7 @@ targets:
             CFBundleURLSchemes:
               - yawmi
         NSLocationWhenInUseUsageDescription: نحدّد موقعك مرة واحدة لحساب أوقات الصلاة.
+        NSSupportsLiveActivities: true
         NSAlarmKitUsageDescription: يضبط «يومي» منبهات النظام للصلوات والمواعيد التي تختارها.
 
   YawmiWidgets:

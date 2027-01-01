@@ -168,6 +168,8 @@ final class YawmiGoalTests: XCTestCase {
             ("goal-text", AnyView(GoalUpdateView(text: "القرآن +2").yawmiEnvironment(model))),
             ("review-paste", AnyView(ReviewPasteView(text: reviewText).yawmiEnvironment(model))),
             ("proposal", AnyView(ReviewPasteView(text: dayText, proposal: SyncProposal(id: "d", note: "أخّرت القراءة وقدّمت النوم.", block: dayText)).yawmiEnvironment(model))),
+            ("duas", AnyView(DuaPickerView(key: PrayerCalculator.today(settings: state.settings.prayer).last?.focusKey ?? "").yawmiEnvironment(model))),
+            ("focus-settings", AnyView(NavigationStack { Form { PrayerFocusSection() } }.yawmiEnvironment(model))),
             ("sync", AnyView(Form { SyncSection(sync: DataSync(token: { nil })) }.yawmiEnvironment(model))),
             ("assistant", AnyView(AssistantView(chat: chat).yawmiEnvironment(model))),
             ("assistant-key", AnyView(Form { AssistantKeySection() }.yawmiEnvironment(model))),

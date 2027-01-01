@@ -69,6 +69,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showQuickAdd) {
             QuickAddView().yawmiEnvironment(model)
         }
+        .sheet(item: $model.focusTarget) { target in
+            DuaPickerView(key: target.id).yawmiEnvironment(model)
+        }
         .sheet(item: $model.goalUpdateText) { update in
             GoalUpdateView(text: update.text).yawmiEnvironment(model)
         }

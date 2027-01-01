@@ -543,6 +543,7 @@ struct AppState: Codable, Equatable {
     var outcomes: [String: [String: TaskOutcome]] = [:]
     var goals: [Goal] = []
     var accountability = Accountability()
+    var focus = PrayerFocus()
 
     static func initial() -> AppState {
         var s = AppState()
@@ -565,7 +566,7 @@ extension Palette {
 }
 
 extension AppState {
-    enum CodingKeys: String, CodingKey { case version, lists, tasks, settings, plan, previousPlan, personal, outcomes, goals, accountability }
+    enum CodingKeys: String, CodingKey { case version, lists, tasks, settings, plan, previousPlan, personal, outcomes, goals, accountability, focus }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -578,7 +579,8 @@ extension AppState {
             personal: c.value(.personal, PersonalPlanning()),
             outcomes: c.value(.outcomes, [:]),
             goals: c.value(.goals, []),
-            accountability: c.value(.accountability, Accountability())
+            accountability: c.value(.accountability, Accountability()),
+            focus: c.value(.focus, PrayerFocus())
         )
     }
 }

@@ -76,6 +76,8 @@ enum Notifier {
     static let taskCategory = "YAWMI_TASK"
     static let reminderCategory = "YAWMI_REMINDER"
     static let accountPrefix = "account-"
+    static let readyAction = "YAWMI_READY"
+    static let focusCategory = "YAWMI_FOCUS"
 
     static func registerCategories() {
         let done = UNNotificationAction(identifier: doneAction, title: "أنجزتها", options: [])
@@ -83,6 +85,9 @@ enum Notifier {
         let snooze = UNNotificationAction(identifier: snoozeAction, title: "تأجيل \(Fmt.num(Snooze.minutes)) دقائق", options: [])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: taskCategory, actions: [done, snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: focusCategory, actions: [
+                UNNotificationAction(identifier: readyAction, title: "قمت أستعد", options: [.foreground])
+            ], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: reminderCategory, actions: [snooze], intentIdentifiers: [], options: []),
         ])
     }
@@ -96,7 +101,7 @@ enum Notifier {
         return s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
     }
 
-    private static func request(id: String, title: String, body: String, at date: Date, snooze: Snooze? = nil, silent: Bool = false) -> UNNotificationRequest {
+    private static func request(id: String, title: String, body: String, at date: Date, snooze: Snooze? = nil, silent: Bool = false, focus: String? = nil) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
         if !body.isEmpty { content.body = body }
@@ -105,6 +110,10 @@ enum Notifier {
             content.categoryIdentifier = snooze.canComplete ? taskCategory : reminderCategory
             content.userInfo = ["snooze": snooze.payload]
             if snooze.canComplete, let taskID = snooze.taskID { content.userInfo["taskID"] = taskID.uuidString }
+        }
+        if let focus {
+            content.userInfo["focus"] = focus
+            if snooze == nil { content.categoryIdentifier = focusCategory }
         }
         let comps = DayMath.cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         return UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
@@ -132,8 +141,23 @@ enum Notifier {
         if state.settings.prayerAlerts && state.settings.prayer.enabled {
             let horizon = now.addingTimeInterval(36 * 3600)
             let slots = PrayerCalculator.slots(from: now, to: horizon, settings: state.settings.prayer, travel: state.settings.travel)
+            // الصلوات التي لها منبه استعداد: المنبه هو الذي يرن، والإشعار صامت يفتح الأدعية.
+            // وبلا منبه النظام يعود الإشعار كل دقيقتين.
+            for ring in state.focusRings(after: now, days: 2) where !alarmed || ring.isFirst {
+                list.append(request(id: "focus-\(Int(ring.date.timeIntervalSince1970))", title: ring.title,
+                                    body: "اضغط «قمت أستعد» واختر دعاءك.", at: ring.date, silent: alarmed, focus: ring.key))
+            }
             for p in slots {
+                let focused = state.focus.covers(p)
+                let duas = state.focus.chosenTexts(p.focusKey).joined(separator: "، ")
                 func add(_ id: String, _ title: String, _ body: String, _ date: Date, _ moment: PrayerAlarmMoment) {
+                    if focused && moment == .preparation { return }
+                    if focused && moment == .supplications {
+                        // اخترت دعاءك: تذكير به بلا صوت. لم تختر: تنبيه يفتح القائمة
+                        list.append(request(id: id, title: duas.isEmpty ? title : "دعاؤك لصلاة \(p.title)", body: duas.isEmpty ? body : duas,
+                                            at: date, silent: !duas.isEmpty, focus: p.focusKey))
+                        return
+                    }
                     list.append(request(id: id, title: title, body: body, at: date,
                                         snooze: .prayer(p, moment: moment, id: id, title: title, at: date, settings: state.settings.prayer)))
                 }
@@ -278,6 +302,14 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         if response.actionIdentifier == Notifier.snoozeAction {
             Task { @MainActor in
                 if let snooze { await Notifier.snooze(snooze) }
+                completionHandler()
+            }
+            return
+        }
+        if let key = info["focus"] as? String, response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            let ready = response.actionIdentifier == Notifier.readyAction
+            Task { @MainActor in
+                PrayerFocusLink.open(key, ready: ready)
                 completionHandler()
             }
             return
