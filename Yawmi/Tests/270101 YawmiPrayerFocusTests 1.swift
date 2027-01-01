@@ -61,6 +61,7 @@ final class YawmiPrayerFocusTests: XCTestCase {
         let old = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(old.focus.prayers, [.maghrib, .isha])
         XCTAssertEqual(old.focus.duas.count, 6)
+        XCTAssertEqual(old.focus.duas, PrayerFocus.starterDuas())
         state.focus.prayers = []
         state.focus.duas = []
         let back = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
