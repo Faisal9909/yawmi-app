@@ -106,11 +106,20 @@ final class YawmiReviewTests: XCTestCase {
         state.lists.append(list)
         let task = state.addTask(title: "بند", listID: list.id, minutes: nil, toToday: false)
         let daily = try XCTUnwrap(state.listID(.daily))
-        let result = ReviewText.apply(wrap("## حذف \(code(list.id)) عمل\n## حذف \(code(daily)) كل يوم"), to: state)
+        let week = try XCTUnwrap(state.listID(.week)), later = try XCTUnwrap(state.listID(.later))
+        let result = ReviewText.apply(wrap("""
+        ## حذف \(code(list.id)) عمل
+        ## حذف \(code(daily)) كل يوم
+        ## حذف \(code(week)) هذا الأسبوع
+        ## حذف \(code(later)) لاحقًا
+        """), to: state)
         XCTAssertNil(result.state.list(list.id))
-        XCTAssertNotNil(result.state.list(daily))
+        // «كل يوم» تُحذف بطلب المستخدم، و«هذا الأسبوع» و«لاحقًا» أساسيتان
+        XCTAssertNil(result.state.list(daily))
+        XCTAssertNotNil(result.state.list(week))
+        XCTAssertNotNil(result.state.list(later))
         XCTAssertEqual(result.state.task(task.id)?.listID, state.listID(.week))
-        XCTAssertEqual(result.problems.count, 1)
+        XCTAssertEqual(result.problems.count, 2)
     }
 
     func testGoalsAndAccountability() throws {
