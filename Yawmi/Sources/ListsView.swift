@@ -124,7 +124,9 @@ struct ListsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Button("مراجعة الأسبوع", systemImage: "calendar.badge.checkmark") { model.showReview = true }
+                        if !model.needsReview {
+                            Button("مراجعة الأسبوع", systemImage: "calendar.badge.checkmark") { model.showReview = true }
+                        }
                         ReviewMenuItems()
                     } label: { Image(systemName: "ellipsis.circle") }
                         .accessibilityLabel("خيارات القوائم")
@@ -568,17 +570,22 @@ struct WeeklyProgressView: View {
                 LabeledContent("الأسبوع السابق", value: Fmt.num(previous))
                 Button("سجّل إنجازًا ليوم سابق", systemImage: "plus.circle") { addingRecord = true }
             }
-            Section("اتجاه الأسبوع") {
+            Section("أيام الأسبوع") {
                 ForEach(Array(days.enumerated()), id: \.offset) { pair in
-                    LabeledContent {
-                        ProgressView(value: Double(dayCounts[pair.offset]), total: Double(peak))
-                            .frame(width: 100)
-                            .accessibilityHidden(true)
-                        Text(all[pair.offset].isEmpty ? "غير مسجل" : Fmt.num(dayCounts[pair.offset]))
-                            .font(.caption)
+                    DisclosureGroup {
+                        ForEach(all[pair.offset]) { LabeledContent($0.title, value: $0.statusLabel) }
                     } label: {
-                        Text(Fmt.day(pair.element))
+                        LabeledContent {
+                            ProgressView(value: Double(dayCounts[pair.offset]), total: Double(peak))
+                                .frame(width: 100)
+                                .accessibilityHidden(true)
+                            Text(all[pair.offset].isEmpty ? "غير مسجل" : Fmt.num(dayCounts[pair.offset]))
+                                .font(.caption)
+                        } label: {
+                            Text(Fmt.day(pair.element))
+                        }
                     }
+                    .disabled(all[pair.offset].isEmpty)
                 }
             }
             Section("الاستمرارية (قليل مستمر)") {
@@ -615,15 +622,6 @@ struct WeeklyProgressView: View {
                 ForEach(byTask.keys.sorted { (byTask[$0]?.last?.title ?? "") < (byTask[$1]?.last?.title ?? "") }, id: \.self) { id in
                     if let entries = byTask[id], let last = entries.last {
                         LabeledContent(last.title, value: "\(Fmt.num(entries.count)) أيام")
-                    }
-                }
-            }
-            ForEach(Array(days.enumerated()), id: \.offset) { pair in
-                Section(Fmt.day(pair.element)) {
-                    let rows = all[pair.offset]
-                    if rows.isEmpty { Text("لا يوجد تسجيل").foregroundStyle(.secondary) }
-                    ForEach(rows) { row in
-                        LabeledContent(row.title, value: row.statusLabel)
                     }
                 }
             }

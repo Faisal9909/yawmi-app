@@ -75,6 +75,14 @@ enum ReviewText {
             parts.append("(الستريك \(state.accountability.streak(item.id, now: now))\(marked))")
             out.append(parts.joined(separator: " | "))
         }
+        let budget = state.budget
+        out += ["", "# الميزانية", "- الرصيد \(money(budget.balance)) | (الملتزم به \(money(budget.committedTotal))، المتبقي \(money(budget.remaining)))"]
+        for item in budget.items {
+            var parts = ["- \(codes[item.id]) \(clean(item.title))", "المبلغ \(money(item.amount))"]
+            if !clean(item.note).isEmpty { parts.append("ملاحظات \(clean(item.note))") }
+            if item.isPaid { parts.append("مدفوع") }
+            out.append(parts.joined(separator: " | "))
+        }
         out += dayLines(state, codes: codes, now: now) + doneLines(state, now: now) + settingLines(state, codes: codes) + ["", endMark]
         return out.joined(separator: "\n")
     }
@@ -151,6 +159,7 @@ enum ReviewText {
         • لمسح خانة اكتب بعدها «بلا»، مثل: المدة بلا.
         • خانات الهدف: المستهدف 30 جزء (أو 1 جزء يوميًا) | الموعد 2027-01-25 | العادة [#رمز المهمة] | وصلت 14 أو أضف 2 لتسجيل التقدم.
         • خانات المحاسبة: المعيار نص | تمت أو لم تتم (لليوم)
+        • «# الميزانية» بالريال: - الرصيد 5000، والبنود: - الاسم | المبلغ 300 | ملاحظات نص | مدفوع أو غير مدفوع. تحويل بند موجود إلى مدفوع يخصمه من الرصيد تلقائيًا، إلا إذا كتبت الرصيد الجديد معه. والبند الجديد المدفوع لا يخصم.
         • «# اليوم» جدول اليوم بالساعات، واكتب العنوان بتاريخه كما هو في البيانات. خاناته: الساعة 20:00 | المدة 30 | غير مجدولة | تمت. وهي تخص هذا اليوم وحده ولا تغيّر المهمة في قائمتها.
         • في الجدول: انقل بتغيير الساعة، وضع مهمة من القوائم برمزها مع الساعة، و«حذف» يخرجها من اليوم فقط. لتغيير بداية اليوم أو نهايته: - نافذة اليوم | من 17:30 | إلى 01:00، واكتبها قبل المهام. ولنقل المحاسبة اليوم فقط: - محاسبة اليوم | الساعة 21:00، وموعدها الدائم في الإعدادات. تجنّب أوقات الصلوات وتداخل المهام، والتنقل المرتبط بموعد يتحرك معه.
         • «# الإعدادات»: اكتب الإعداد باسمه وقيمته الجديدة، مثل: - وقت النوم: 00:30. القيم المقبولة بين القوسين. مدة القائمة ولونها يُكتبان برمزها كما في البيانات.
@@ -163,7 +172,7 @@ enum ReviewText {
 
         هذا المستودع يصل بين تطبيق «يومي» على الآيفون وClaude. تحدّث بالعربية وباختصار.
 
-        - `yawmi.md` نسخة من قوائمي وأهدافي ومحاسبتي وجدول اليوم والإعدادات. يكتبها التطبيق وحده، فلا تعدّلها ولا تعدّل هذا الملف.
+        - `yawmi.md` نسخة من قوائمي وأهدافي ومحاسبتي وميزانيتي وجدول اليوم والإعدادات. يكتبها التطبيق وحده، فلا تعدّلها ولا تعدّل هذا الملف.
         - `changes.md` تكتب فيه تعديلاتك، ويقرؤه التطبيق من أي فرع ويعرضها عليّ قبل تطبيقها.
         - قسم «المنجز» في `yawmi.md` ما أنجزته في آخر 14 يومًا من المهام غير المتكررة. ما اختفى من القوائم ولم يظهر فيه حُذف ولم يُنجز.
         - قائمة «أعمالي» تذاكر من WorkOS، يكتبها في `work.md` على فرع `workos` وتُطبَّق وحدها. لا تعدّلها من `changes.md`.
@@ -216,6 +225,7 @@ enum ReviewText {
         private let length: Int
         init(_ state: AppState) {
             let all = (state.lists.map(\.id) + state.tasks.map(\.id) + state.goals.map(\.id) + state.accountability.items.map(\.id)
+                + state.budget.items.map(\.id)
                 + (state.plan?.blocks.map(\.id) ?? [])).map(ReviewText.hex)
             let unique = Set(all).count
             var n = 6
@@ -233,6 +243,11 @@ enum ReviewText {
     }
 
     static func amount(_ value: Double) -> String { Fmt.latinDigits(Fmt.amount(value)) }
+
+    /// مبلغ بأرقام لاتينية بلا فواصل، فيُقرأ كما كُتب
+    static func money(_ value: Double) -> String {
+        Fmt.latinDigits(value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US_POSIX"))))
+    }
 
     static func clock(_ minute: Int) -> String {
         let h = minute / 60 % 24, m = minute % 60
@@ -302,7 +317,7 @@ extension AppState {
 // MARK: - الاستيراد
 
 private struct ReviewReader {
-    private enum Section { case none, lists, goals, account, day, settings, skipped, unknown }
+    private enum Section { case none, lists, goals, account, budget, day, settings, skipped, unknown }
     private struct Invalid: Error { let reason: String }
 
     private var state: AppState
@@ -320,6 +335,8 @@ private struct ReviewReader {
     private var taskSequence: [UUID: [UUID]] = [:]
     private var goalSequence: [UUID] = []
     private var accountSequence: [UUID] = []
+    /// الرصيد المكتوب صراحة يسبق أي خصم
+    private var newBalance: Double?
     private let originalList: [UUID: UUID]
     private let originalOthers: Set<UUID>
     /// القيمة المطابقة للأصل ليست تعديلًا، حتى لو غيّرها سطر آخر في النص نفسه
@@ -402,6 +419,7 @@ private struct ReviewReader {
         case .none, .lists: try readTask(code: code, title: title, fields: fields, delete: delete, checked: checked)
         case .goals: try readGoal(code: code, title: title, fields: fields, delete: delete)
         case .account: try readAccount(code: code, title: title, fields: fields, delete: delete)
+        case .budget: try readBudget(code: code, title: title, fields: fields, delete: delete)
         case .day: try readDay(code: code, title: title, fields: fields, delete: delete, checked: checked)
         case .settings: try readSetting(code: code, title: title, fields: fields, delete: delete)
         case .skipped: return
@@ -418,6 +436,7 @@ private struct ReviewReader {
         case "القوائم": section = .lists
         case "الاهداف", "اهدافي": section = .goals
         case "المحاسبه", "محاسبه اليوم": section = .account
+        case "الميزانيه": section = .budget
         case "المنجز": section = .skipped // للاطلاع فقط
         default:
             // حالة القسم تبقى بعد إلغاء السطر، فلا تُقرأ أسطره في القسم السابق
@@ -427,7 +446,7 @@ private struct ReviewReader {
     }
 
     private mutating func openList(_ raw: String) throws {
-        if [.goals, .account, .day, .settings, .skipped].contains(section) { throw Invalid(reason: "القوائم تُكتب تحت «# القوائم»") }
+        if [.goals, .account, .budget, .day, .settings, .skipped].contains(section) { throw Invalid(reason: "القوائم تُكتب تحت «# القوائم»") }
         section = .lists
         listID = nil
         var body = raw
@@ -790,6 +809,73 @@ private struct ReviewReader {
         }
     }
 
+    // MARK: الميزانية
+
+    private mutating func readBudget(code: String?, title: String, fields: [String], delete: Bool) throws {
+        if code == nil, !delete, let text = value("الرصيد", title) {
+            guard let balance = Fmt.parseMoney(text), fields.isEmpty else { throw Invalid(reason: "الرصيد يُكتب مثل: الرصيد 5000") }
+            newBalance = balance
+            return
+        }
+        var existing: BudgetItem?
+        if let code {
+            guard let id = find(code, in: state.budget.items.map(\.id)) else { throw Invalid(reason: "رمز البند غير موجود") }
+            existing = state.budget.items.first { $0.id == id }
+        } else {
+            guard !title.isEmpty else { throw Invalid(reason: "بند بلا اسم") }
+            let same = state.budget.items.filter { Fmt.searchKey(ReviewText.clean($0.title)) == Fmt.searchKey(title) }
+            guard same.count < 2 else { throw Invalid(reason: "أكثر من بند بهذا الاسم، فاكتب الرمز") }
+            existing = same.first
+        }
+        if let existing { try once(existing.id) }
+        if delete {
+            guard let existing else { throw Invalid(reason: "البند غير موجود") }
+            state.budget.items.removeAll { $0.id == existing.id }
+            changes.append(.init(kind: .delete, title: existing.title, detail: "من الميزانية، \(Fmt.money(existing.amount)) ريال"))
+            return
+        }
+        var item = existing ?? BudgetItem(title: title, amount: 0)
+        var details: [String] = []
+        var paid: Bool?
+        if let existing, !title.isEmpty, title != ReviewText.clean(existing.title) {
+            item.title = title
+            details.append("الاسم الجديد: \(title)")
+        }
+        for field in fields {
+            if let v = value("المبلغ", field) {
+                guard let amount = Fmt.parseMoney(v), amount > 0 else { throw Invalid(reason: "المبلغ رقم أكبر من صفر") }
+                if amount != item.amount, existing != nil { details.append("المبلغ: من \(Fmt.money(item.amount)) إلى \(Fmt.money(amount))") }
+                item.amount = amount
+            } else if let v = value("ملاحظات", field) {
+                let note = ReviewText.isNone(v) ? "" : v
+                if note != ReviewText.clean(item.note) {
+                    item.note = note
+                    if existing != nil { details.append("ملاحظات: \(note.isEmpty ? "بلا" : note)") }
+                }
+            } else if let v = value("مدفوع", field), v.isEmpty {
+                paid = true
+            } else if let v = value("غير مدفوع", field), v.isEmpty {
+                paid = false
+            } else {
+                throw Invalid(reason: "خانة غير مفهومة: \(field)")
+            }
+        }
+        guard item.amount > 0 else { throw Invalid(reason: "البند الجديد يحتاج المبلغ") }
+        guard let existing else {
+            item.isPaid = paid ?? false
+            state.budget.items.append(item)
+            seen.insert(item.id)
+            changes.append(.init(kind: .add, title: item.title, detail: "الميزانية · \(Fmt.money(item.amount)) ريال\(item.isPaid ? "، مدفوع" : "")"))
+            return
+        }
+        state.budget.save(item)
+        if let paid, paid != existing.isPaid {
+            state.budget.setPaid(item.id, paid)
+            details.append(paid ? "مدفوع" : "غير مدفوع")
+        }
+        if !details.isEmpty { changes.append(.init(kind: .edit, title: existing.title, detail: details.joined(separator: "، "))) }
+    }
+
     // MARK: جدول اليوم
 
     /// جدول بقي معلّقًا من يوم سابق لا يُطبَّق على يوم آخر
@@ -1076,6 +1162,12 @@ private struct ReviewReader {
     // MARK: الترتيب والختام
 
     private mutating func finish() {
+        if let newBalance {
+            state.budget.balance = newBalance
+            if newBalance != original.budget.balance {
+                changes.append(.init(kind: .edit, title: "الرصيد", detail: "من \(Fmt.money(original.budget.balance)) إلى \(Fmt.money(newBalance)) ريال"))
+            }
+        }
         for list in state.sortedLists {
             guard let sequence = taskSequence[list.id] else { continue }
             let current = state.openTasks(in: list.id).map(\.id)

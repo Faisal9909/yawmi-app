@@ -5,7 +5,6 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var locating = false
     @State private var locateFailed = false
-    @State private var editingList: TaskList?
     @State private var alertsAllowed = true
     @State private var upcomingAlerts: [(String, Date)] = []
     @State private var confirmClearPatterns = false
@@ -24,7 +23,7 @@ struct SettingsView: View {
             prayerSection
             accountSection
             SyncSection(sync: model.sync)
-            AssistantKeySection()
+            AssistantKeySection(chat: model.assistant)
             alertsSection
             colorsSection
             weekSection
@@ -39,9 +38,6 @@ struct SettingsView: View {
                 model.update { $0.personal.signals.removeAll() }
             }
         }
-        .sheet(item: $editingList) { l in
-            ListEditor(list: l, isNew: false).yawmiEnvironment(model)
-        }
         .task {
             alertsAllowed = await Notifier.isAuthorized()
             upcomingAlerts = await Notifier.upcoming()
@@ -54,7 +50,6 @@ struct SettingsView: View {
                 get: { st.trackCompletionLevels },
                 set: { enabled in model.updateSettings { $0.trackCompletionLevels = enabled } }
             ))
-            NavigationLink("إنجاز الأسبوع") { WeeklyProgressView().yawmiEnvironment(model) }
             Toggle("تعلّم من استخدامي", isOn: Binding(
                 get: { model.state.personal.learning },
                 set: { enabled in model.update { $0.personal.learning = enabled } }
@@ -109,12 +104,8 @@ struct SettingsView: View {
         } header: {
             Text("السفر")
         } footer: {
-            if st.travel.isActive {
-                let da = st.travel.prayer.dhuhrAsrMode(on: model.state.activeDayKey).title
-                let mi = st.travel.prayer.maghribIshaMode(on: model.state.activeDayKey).title
-                Text("مفعّل حاليًا: الظهر والعصر (\(da)) · المغرب والعشاء (\(mi)) · أقل القليل \(st.travel.preferMinimumHabits ? "مفعّل" : "يدوي").")
-            } else {
-                Text("يضبط أوقات السفر، والقصر والجمع في الصلوات والتنبيهات، ومفهوم «أقل القليل» للاستمرارية.")
+            if !st.travel.isActive {
+                Text("يضبط أوقات السفر، والقصر والجمع، و«أقل القليل».")
             }
         }
     }
@@ -181,17 +172,6 @@ struct SettingsView: View {
 
     private var durationSection: some View {
         Section {
-            ForEach(model.state.sortedLists) { l in
-                Button {
-                    editingList = l
-                } label: {
-                    HStack {
-                        Text(l.name).foregroundStyle(Color.primary)
-                        Spacer()
-                        Text(l.defaultDuration.map { Fmt.duration($0) } ?? "بلا مدة").foregroundStyle(.secondary)
-                    }
-                }
-            }
             Toggle("اسألني عن مدة كل مهمة دائمًا", isOn: Binding(
                 get: { st.askDurationAlways },
                 set: { v in model.updateSettings { $0.askDurationAlways = v } }
@@ -207,7 +187,7 @@ struct SettingsView: View {
         } header: {
             Text("المدد")
         } footer: {
-            Text("المهمة التي ليس لها مدة تأخذ مدة قائمتها، وإن لم يكن للقائمة مدة يسألك عنها في «يوم جديد».")
+            Text("المهمة بلا مدة تأخذ مدة قائمتها، وتعدّلها من «القوائم».")
         }
     }
 
@@ -245,22 +225,12 @@ struct SettingsView: View {
         } header: {
             Text("الإقامة والأوقات")
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if st.travel.isActive {
-                    Text("وضع السفر مفعّل: تُستخدم أوقات دخول الصلاة والقصر والجمع من قسم «السفر» بدل أوقات إقامة المسجد.")
-                    if st.prayer.enabled {
-                        Text("اليوم (سفر): " + PrayerCalculator.today(settings: st.prayer, travel: st.travel)
-                            .map { "\($0.title) \(Fmt.time($0.iqama))" }
-                            .joined(separator: " · "))
-                    }
-                } else {
-                    Text("الترتيب: الاستعداد للصلاة، ثم تحديد الأدعية، ثم الصلاة من الإقامة، والوتر بعد العشاء. الإقامة تُقرّب إلى مضاعفات ٥.")
-                    if st.prayer.enabled {
-                        Text("اليوم: " + PrayerCalculator.today(settings: st.prayer)
-                            .map { "\($0.title) \(Fmt.time($0.adhan)) والإقامة \(Fmt.time($0.iqama))" }
-                            .joined(separator: " · "))
-                    }
-                }
+            if st.travel.isActive {
+                Text("في السفر تُستخدم أوقات دخول الصلاة والقصر والجمع بدل أوقات الإقامة.")
+            } else if st.prayer.enabled {
+                Text("اليوم: " + PrayerCalculator.today(settings: st.prayer)
+                    .map { "\($0.title) \(Fmt.time($0.adhan)) والإقامة \(Fmt.time($0.iqama))" }
+                    .joined(separator: " · "))
             }
         }
     }
@@ -281,7 +251,6 @@ struct SettingsView: View {
                 get: { st.prayer.hanafiAsr },
                 set: { v in model.updateSettings { $0.prayer.hanafiAsr = v } }
             ))
-            LabeledContent("الموقع", value: st.prayer.placeName)
             Button {
                 locating = true
                 Task {
@@ -296,34 +265,11 @@ struct SettingsView: View {
                 }
             }
             if locateFailed {
-                Text("تعذّر تحديد موقعك. اختر مدينتك من القائمة، أو اسمح بالموقع من إعدادات الجوال.")
+                Text("تعذّر تحديد موقعك. اختر مدينتك، أو اسمح بالموقع من إعدادات الجوال.")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            Picker("أو اختر مدينتك", selection: Binding(
-                get: { SaudiCities.all.first { $0.name == st.prayer.placeName }?.name ?? "" },
-                set: { name in
-                    guard let c = SaudiCities.all.first(where: { $0.name == name }) else { return }
-                    model.updateSettings {
-                        $0.prayer.latitude = c.lat
-                        $0.prayer.longitude = c.lng
-                        $0.prayer.placeName = c.name
-                    }
-                }
-            )) {
-                Text("—").tag("")
-                ForEach(SaudiCities.all) { c in Text(c.name).tag(c.name) }
-            }
-            Picker("أو مدينة سفر", selection: Binding(
-                get: { TravelCities.all.first { $0.name == st.prayer.placeName }?.name ?? "" },
-                set: { name in
-                    guard let c = TravelCities.all.first(where: { $0.name == name }) else { return }
-                    model.applyTravelCity(c)
-                }
-            )) {
-                Text("—").tag("")
-                ForEach(TravelCities.all) { c in Text(c.name).tag(c.name) }
-            }
+            PrayerCityPicker()
         } header: {
             Text("حساب الأوقات")
         }
@@ -380,17 +326,17 @@ struct SettingsView: View {
             if upcomingAlerts.isEmpty {
                 Text("لا توجد تنبيهات مجدولة الآن.").foregroundStyle(.secondary)
             } else {
-                ForEach(Array(upcomingAlerts.enumerated()), id: \.offset) { item in
-                    LabeledContent(item.element.0, value: "\(Fmt.day(item.element.1)) \(Fmt.time(item.element.1))")
-                        .font(.footnote)
+                DisclosureGroup("التنبيهات القادمة (\(Fmt.num(upcomingAlerts.count)))") {
+                    ForEach(Array(upcomingAlerts.enumerated()), id: \.offset) { item in
+                        LabeledContent(item.element.0, value: "\(Fmt.day(item.element.1)) \(Fmt.time(item.element.1))")
+                            .font(.footnote)
+                    }
                 }
             }
         } header: {
             Text("التنبيهات")
         } footer: {
-            Text(st.travel.isActive
-                 ? "تنبيهات الصلاة في السفر تتبع إعدادات القصر والجمع ودخول الوقت دون انتظار إقامة مسجد. القائمة أعلاه هي التنبيهات القادمة كما سجّلها الجوال."
-                 : "ثلاثة تنبيهات لكل صلاة: الاستعداد للصلاة، ثم تحديد الأدعية، ثم الإقامة. وتنبيه المهمة فيه زر «أنجزتها». القائمة أعلاه هي التنبيهات القادمة كما سجّلها الجوال.")
+            Text("تنبيه المهمة فيه زر «أنجزتها».")
         }
     }
 
@@ -436,6 +382,31 @@ struct SettingsView: View {
             Text("الأسبوع")
         } footer: {
             Text("في أول الأسبوع يصلك تنبيه لتراجع ما ستعمل عليه هذا الأسبوع وما تؤجله.")
+        }
+    }
+}
+
+/// مدينة الصلاة في خانة واحدة، ويظهر الموقع المحدد تلقائيًا باسمه
+struct PrayerCityPicker: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let place = model.state.settings.prayer.placeName
+        let known = SaudiCities.all.contains { $0.name == place } || TravelCities.all.contains { $0.name == place }
+        Picker("المدينة", selection: Binding(get: { place }, set: { name in
+            if let city = SaudiCities.all.first(where: { $0.name == name }) {
+                model.updateSettings {
+                    $0.prayer.latitude = city.lat
+                    $0.prayer.longitude = city.lng
+                    $0.prayer.placeName = city.name
+                }
+            } else if let city = TravelCities.all.first(where: { $0.name == name }) {
+                model.applyTravelCity(city)
+            }
+        })) {
+            if !known { Text(place).tag(place) }
+            Section("السعودية") { ForEach(SaudiCities.all) { Text($0.name).tag($0.name) } }
+            Section("السفر") { ForEach(TravelCities.all) { Text($0.name).tag($0.name) } }
         }
     }
 }

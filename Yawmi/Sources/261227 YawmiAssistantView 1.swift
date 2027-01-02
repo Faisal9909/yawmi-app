@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// تبويب المحادثة مع Claude عن القوائم والأهداف. كل تعديل يمر بشاشة المعاينة.
+/// المحادثة مع Claude من الإعدادات. كل تعديل يمر بشاشة المعاينة.
 struct AssistantView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var chat: AssistantChat
@@ -13,21 +13,19 @@ struct AssistantView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if hasKey { conversation } else { Form { AssistantKeySection { hasKey = chat.hasKey } } }
-            }
-            .navigationTitle("اسأل Claude")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !chat.messages.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("محادثة جديدة", systemImage: "square.and.pencil") { chat.reset() }
-                    }
+        Group {
+            if hasKey { conversation } else { Form { AssistantKeySection(onSaved: { hasKey = chat.hasKey }) } }
+        }
+        .navigationTitle("اسأل Claude")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !chat.messages.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("محادثة جديدة", systemImage: "square.and.pencil") { chat.reset() }
                 }
             }
-            .sheet(item: $review) { ReviewPasteView(text: $0.text).yawmiEnvironment(model) }
         }
+        .sheet(item: $review) { ReviewPasteView(text: $0.text).yawmiEnvironment(model) }
         .onAppear { hasKey = chat.hasKey }
     }
 
@@ -41,7 +39,7 @@ struct AssistantView: View {
                             ForEach(["خفف جدولي هذا الأسبوع", "رتّب «كل يوم» حسب وقت أدائها", "راجع أهدافي المتأخرة واقترح خطة"], id: \.self) { idea in
                                 Button(idea) { chat.draft = idea }.buttonStyle(.bordered)
                             }
-                            Text("تُرسل قوائمك وأهدافك ومحاسبتك وجدول يومك وإعداداتك مع سؤالك إلى Claude، ويُحسب الاستخدام من رصيد مفتاحك.")
+                            Text("تُرسل قوائمك وأهدافك ومحاسبتك وميزانيتك وجدول يومك وإعداداتك مع سؤالك إلى Claude، ويُحسب الاستخدام من رصيد مفتاحك.")
                                 .font(.caption)
                         }
                         .foregroundStyle(.secondary)
@@ -110,7 +108,10 @@ struct AssistantView: View {
 
 /// إدخال مفتاح Claude أو حذفه
 struct AssistantKeySection: View {
+    /// في الإعدادات: رابط المحادثة بعد حفظ المفتاح
+    var chat: AssistantChat?
     var onSaved: () -> Void = {}
+    @EnvironmentObject private var model: AppModel
     @State private var text = ""
     @State private var saved = false
     @State private var checking = false
@@ -119,7 +120,7 @@ struct AssistantKeySection: View {
     var body: some View {
         Section {
             if saved {
-                LabeledContent("المفتاح", value: "محفوظ")
+                if let chat { NavigationLink("اسأل Claude") { AssistantView(chat: chat).yawmiEnvironment(model) } }
                 Button("احذف المفتاح", role: .destructive) {
                     AssistantKey.delete()
                     saved = false
@@ -136,7 +137,7 @@ struct AssistantKeySection: View {
         } header: {
             Text("مساعد Claude")
         } footer: {
-            Text("يُحفظ المفتاح في سلسلة مفاتيح هذا الجهاز. عند سؤال المساعد تُرسل قوائمك وأهدافك ومحاسبتك وجدول يومك وإعداداتك إلى Claude.")
+            Text("يُحفظ المفتاح في سلسلة مفاتيح هذا الجهاز. عند سؤال المساعد تُرسل قوائمك وأهدافك ومحاسبتك وميزانيتك وجدول يومك وإعداداتك إلى Claude.")
         }
         .onAppear { saved = AssistantKey.load() != nil }
     }

@@ -46,11 +46,8 @@ struct GoalsView: View {
             .navigationTitle("أهدافي")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        ReviewMenuItems()
-                        Button("تحديث سريع بالنص", systemImage: "text.badge.plus") { model.goalUpdateText = GoalUpdateText(text: "") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                        .accessibilityLabel("خيارات الأهداف")
+                    Button { model.goalUpdateText = GoalUpdateText(text: "") } label: { Image(systemName: "text.badge.plus") }
+                        .accessibilityLabel("تحديث سريع بالنص")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

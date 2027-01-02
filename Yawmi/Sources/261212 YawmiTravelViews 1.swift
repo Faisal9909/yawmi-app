@@ -106,95 +106,6 @@ struct TravelBannerView: View {
     }
 }
 
-/// شريط «قليل مستمر»: يتيح إنجاز أقل القليل من العادات اليومية بلمسة واحدة حتى في أيام السفر المزدحمة
-struct ContinuityStripView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var editingTask: TaskItem?
-
-    private var habits: [TaskItem] { model.state.travelContinuityTasks() }
-
-    var body: some View {
-        if model.state.settings.travel.isActive && !habits.isEmpty {
-            let todayKey = model.state.activeDayKey
-            let doneCount = habits.filter { model.state.wasCompleted($0.id, on: todayKey).completed }.count
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Label("قليل مستمر", systemImage: "flame.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.orange)
-                    Text("قليل مستمر خير من كثير منقطع")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(Fmt.num(doneCount)) / \(Fmt.num(habits.count))")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(doneCount == habits.count ? .green : .secondary)
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(habits) { task in
-                            habitChip(task, todayKey: todayKey)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
-            .sheet(item: $editingTask) { task in
-                TaskEditor(task: task, isNew: false).yawmiEnvironment(model)
-            }
-        }
-    }
-
-    private func habitChip(_ task: TaskItem, todayKey: String) -> some View {
-        let status = model.state.wasCompleted(task.id, on: todayKey)
-        let stats = model.state.continuity(for: task.id)
-        return Button {
-            if !status.completed {
-                model.complete(task.id, usedMinimum: true)
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: status.completed ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(status.completed ? .green : .orange)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(task.title)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(status.completed ? (status.usedMinimum ? "أنجزت أقل القليل" : "منجزة") : model.state.minimumSummary(of: task))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if stats.currentStreak > 0 {
-                            Text("· \(Fmt.num(stats.currentStreak))ي")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.orange)
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(status.completed ? Color.green.opacity(0.12) : Color.orange.opacity(0.10),
-                        in: RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if !status.completed {
-                Button {
-                    model.complete(task.id, usedMinimum: true)
-                } label: { Label("أنجزت أقل القليل", systemImage: "checkmark.circle") }
-                Button {
-                    model.complete(task.id, usedMinimum: false)
-                } label: { Label("أنجزتها كاملة", systemImage: "checkmark.circle.fill") }
-            }
-            Button {
-                editingTask = task
-            } label: { Label("عدّل أقل القليل", systemImage: "pencil") }
-        }
-    }
-}
-
 /// ملخص صلوات السفر لليوم عند عدم بدء خطة تقويم بعد
 struct TravelPrayerSummaryCard: View {
     @EnvironmentObject private var model: AppModel
@@ -285,7 +196,7 @@ struct TravelSettingsView: View {
             } header: {
                 Text("حالة السفر")
             } footer: {
-                Text("عند تفعيل وضع السفر يتكيف «يومي» مع أوقات السفر، والقصر والجمع في الصلوات والتنبيهات، ومفهوم «أقل القليل» للحفاظ على استمراريتك دون انقطاع.")
+                Text("يضبط أوقات السفر، والقصر والجمع، و«أقل القليل».")
             }
 
             if travel.isActive {
@@ -307,7 +218,6 @@ struct TravelSettingsView: View {
                 set: { v in model.updateSettings { $0.travel.destination = v } }
             ))
             DatePicker("تاريخ العودة", selection: returnDateBinding, displayedComponents: .date)
-            LabeledContent("الموقع الحالي للصلاة", value: st.prayer.placeName)
             Button {
                 locating = true
                 Task {
@@ -322,21 +232,10 @@ struct TravelSettingsView: View {
                 }
             }
             if locateFailed {
-                Text("تعذّر تحديد الموقع. اختر مدينتك من القائمة أدناه.")
+                Text("تعذّر تحديد الموقع. اختر مدينتك.")
                     .font(.caption).foregroundStyle(.orange)
             }
-            Picker("اختر مدينة سفر", selection: Binding(
-                get: { TravelCities.all.first { $0.name == st.prayer.placeName }?.name ?? "" },
-                set: { name in
-                    guard let city = TravelCities.all.first(where: { $0.name == name }) else { return }
-                    model.applyTravelCity(city)
-                }
-            )) {
-                Text("—").tag("")
-                ForEach(TravelCities.all) { city in
-                    Text(city.name).tag(city.name)
-                }
-            }
+            PrayerCityPicker()
             Picker("طريقة حساب الصلاة", selection: Binding(
                 get: { st.prayer.method },
                 set: { m in model.updateSettings { $0.prayer.method = m } }
@@ -347,9 +246,7 @@ struct TravelSettingsView: View {
     }
 
     private var qasrAndJamSection: some View {
-        let todayDA = travel.prayer.dhuhrAsrMode(on: todayKey)
-        let todayMI = travel.prayer.maghribIshaMode(on: todayKey)
-        return Section {
+        Section {
             Toggle("قصر الصلاة الرباعية (ركعتان)", isOn: Binding(
                 get: { travel.prayer.qasrEnabled },
                 set: { v in model.updateSettings { $0.travel.prayer.qasrEnabled = v } }
@@ -363,18 +260,6 @@ struct TravelSettingsView: View {
             Picker("المغرب والعشاء (الافتراضي)", selection: Binding(
                 get: { travel.prayer.maghribIsha },
                 set: { m in model.updateSettings { $0.travel.prayer.maghribIsha = m } }
-            )) {
-                ForEach(PrayerCombineMode.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("اليوم فقط · الظهر والعصر", selection: Binding(
-                get: { todayDA },
-                set: { model.setDayPrayerCombine(dhuhrAsr: $0, maghribIsha: todayMI, dayKey: todayKey) }
-            )) {
-                ForEach(PrayerCombineMode.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("اليوم فقط · المغرب والعشاء", selection: Binding(
-                get: { todayMI },
-                set: { model.setDayPrayerCombine(dhuhrAsr: todayDA, maghribIsha: $0, dayKey: todayKey) }
             )) {
                 ForEach(PrayerCombineMode.allCases) { Text($0.title).tag($0) }
             }
@@ -401,16 +286,7 @@ struct TravelSettingsView: View {
         } header: {
             Text("القصر والجمع والتنبيهات")
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("تُحسب التنبيهات والجدول في السفر على دخول الوقت مباشرة دون انتظار إقامة مسجد، وتُدمج الصلوات المجموعة في تنبيه واحد واضح.")
-                let preview = PrayerCalculator.today(settings: st.prayer, travel: travel)
-                if !preview.isEmpty {
-                    Text("صلوات اليوم: " + preview.map { slot in
-                        let detail = slot.travelDetail.map { " (\($0))" } ?? ""
-                        return "\(slot.title) \(Fmt.time(slot.iqama))\(detail)"
-                    }.joined(separator: " · "))
-                }
-            }
+            Text("تُحسب على دخول الوقت دون انتظار إقامة، وتُدمج المجموعة في تنبيه واحد. لتغيير جمع اليوم وحده استعمل شريط السفر في «اليوم».")
         }
     }
 
@@ -423,7 +299,7 @@ struct TravelSettingsView: View {
         } header: {
             Text("أقل القليل والاستمرارية")
         } footer: {
-            Text("قليل مستمر خير من كثير منقطع: عند التفعيل تقترح شاشة «يوم جديد» وشريط اليوم نسخة أقل القليل لكل عادة يومية، ويُحسب إنجازها استمرارية كاملة في السلسلة.")
+            Text("تُقترح في «يوم جديد» لكل عادة، وتُحسب في السلسلة كاملة.")
         }
     }
 

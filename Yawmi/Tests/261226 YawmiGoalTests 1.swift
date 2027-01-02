@@ -125,6 +125,8 @@ final class YawmiGoalTests: XCTestCase {
         state.accountability.toggle(state.accountability.active[2].id, .missed, on: Accountability.key(0, now: now), now: now)
         // موعد المحاسبة مضى قبل قليل، فتظهر بطاقتها
         state.accountability.reminderMinute = max(Accountability.dayStartMinute, DayMath.minuteOfDay(now) - 30)
+        state.budget = Budget(balance: 12000, items: [BudgetItem(title: "إيجار", amount: 4000, note: "يُسدد 25 يناير"),
+                                                      BudgetItem(title: "ملابس", amount: 750.5), BudgetItem(title: "هدية", amount: 600, isPaid: true)])
         let model = AppModel(initialState: state, persists: false)
         model.sync.proposals = [SyncProposal(id: "x", note: "قصّرت القراءة ونقلت القراءة مع زوجتي.", block: "")]
         let empty = AppModel(initialState: { var s = state; s.goals = []; return s }(), persists: false)
@@ -171,7 +173,7 @@ final class YawmiGoalTests: XCTestCase {
             ("duas", AnyView(DuaPickerView(key: PrayerCalculator.today(settings: state.settings.prayer).last?.focusKey ?? "").yawmiEnvironment(model))),
             ("focus-settings", AnyView(NavigationStack { Form { PrayerFocusSection() } }.yawmiEnvironment(model))),
             ("sync", AnyView(Form { SyncSection(sync: DataSync(token: { nil })) }.yawmiEnvironment(model))),
-            ("assistant", AnyView(AssistantView(chat: chat).yawmiEnvironment(model))),
+            ("assistant", AnyView(NavigationStack { AssistantView(chat: chat) }.yawmiEnvironment(model))),
             ("assistant-key", AnyView(Form { AssistantKeySection() }.yawmiEnvironment(model))),
             ("lists", AnyView(ListsView().yawmiEnvironment(model))),
             ("list-order", AnyView(ListOrderView(list: state.sortedLists[0], tasks: tasks).yawmiEnvironment(model))),
@@ -181,6 +183,13 @@ final class YawmiGoalTests: XCTestCase {
             ("settings", AnyView(NavigationStack { SettingsView() }.yawmiEnvironment(model))),
             ("day-calendar", AnyView(DayCalendarView(plan: plan).yawmiEnvironment(model))),
             ("today", AnyView(TodayView().yawmiEnvironment(model))),
+            ("budget", AnyView(BudgetView().yawmiEnvironment(model))),
+            ("new-day", AnyView(NewDayFlow { _ in true }.yawmiEnvironment(model))),
+            ("new-day-pick", AnyView(NewDayFlow(step: 1) { _ in true }.yawmiEnvironment(model))),
+            ("new-day-fit", AnyView(NewDayFlow(step: 3) { _ in true }.yawmiEnvironment(model))),
+            ("week-progress", AnyView(NavigationStack { WeeklyProgressView() }.yawmiEnvironment(model))),
+            ("block", AnyView(BlockSheet(block: plan.blocks[1]).yawmiEnvironment(model))),
+            ("window", AnyView(DayWindowEditor(start: plan.start, end: plan.end, account: plan.start).yawmiEnvironment(model))),
             ("root", AnyView(RootView().yawmiEnvironment(model))),
         ]
         for (name, view) in screens {

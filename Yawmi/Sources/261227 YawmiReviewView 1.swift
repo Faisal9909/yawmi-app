@@ -1,14 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// أزرار النسخ واللصق نفسها في «القوائم» و«أهدافي» و«المهم»
+/// أزرار النسخ واللصق في «القوائم»
 struct ReviewMenuItems: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         Button("انسخ الكل للمراجعة", systemImage: "doc.on.doc") {
             UIPasteboard.general.string = ReviewText.export(model.state)
-            model.notice = UserNotice(message: "نُسخت القوائم والأهداف والمحاسبة وجدول اليوم والإعدادات مع تعليماتها. الصقها في أي محادثة، ثم انسخ الرد والصقه هنا.")
+            model.notice = UserNotice(message: "نُسخت القوائم والأهداف والمحاسبة والميزانية وجدول اليوم والإعدادات مع تعليماتها. الصقها في أي محادثة، ثم انسخ الرد والصقه هنا.")
         }
         Button("الصق التعديلات", systemImage: "doc.on.clipboard") { model.showReviewPaste = true }
         if model.reviewBackup != nil {

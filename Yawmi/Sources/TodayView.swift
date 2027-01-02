@@ -8,8 +8,6 @@ struct TodayView: View {
     @State private var showingAlarms = false
     @State private var showingDayRecord = false
     @State private var showingRoutines = false
-    @State private var showingWeeklyProgress = false
-    @State private var showingTravel = false
     @State private var confirmRestore = false
     @State private var closingPlan: DayPlan?
     @State private var namingTemplate = false
@@ -28,7 +26,7 @@ struct TodayView: View {
                 AccountTaskCard()
                 if let plan = model.plan {
                     header(plan)
-                    nowAndNext(plan)
+                    if !plan.isClosed { nowAndNext(plan) }
                     if let feedback = model.manualFeedback {
                         HStack {
                             Text(feedback).font(.caption).foregroundStyle(.secondary)
@@ -74,12 +72,6 @@ struct TodayView: View {
                     Text("يومي").font(.headline)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingAlarms = true } label: {
-                        Image(systemName: "alarm")
-                    }
-                    .accessibilityLabel("المنبهات")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.quickAddTarget = "today"
                         model.showQuickAdd = true
@@ -93,33 +85,22 @@ struct TodayView: View {
                         Button("استعد الخطة السابقة") { confirmRestore = true }
                     }
                 }
-                if let plan = model.plan {
-                    ToolbarItem(placement: .secondaryAction) {
-                        Menu("خيارات اليوم") {
-                            if !plan.isClosed && plan.end > Date() {
-                                Button("تأخرت؟ أعد توزيع المتبقي", systemImage: "arrow.triangle.2.circlepath") { model.replanRemaining() }
-                            }
-                            Button("سجل اليوم", systemImage: "clock.arrow.circlepath") { showingDayRecord = true }
-                            Button("وضع السفر والقصر والجمع", systemImage: "airplane") { showingTravel = true }
-                            Button("عبادات اليوم", systemImage: "moon.stars") { showingRoutines = true }
-                            Button("إنجاز الأسبوع", systemImage: "chart.bar") { showingWeeklyProgress = true }
-                            Menu("أذكار النوم", systemImage: "moon.stars") {
-                                Picker("موعد التذكير", selection: Binding(
-                                    get: { model.state.settings.sleepRemembranceTiming },
-                                    set: { timing in model.updateSettings { $0.sleepRemembranceTiming = timing } }
-                                )) {
-                                    ForEach(SleepRemembranceTiming.allCases) { timing in Text(timing.title).tag(timing) }
-                                }
-                            }
-                            Button("احفظ اليوم كقالب") {
-                                templateName = ""
-                                namingTemplate = true
-                            }
-                            if !plan.isClosed {
-                                Button("إقفال اليوم") { closingPlan = plan }
-                            }
+                ToolbarItemGroup(placement: .secondaryAction) {
+                    if let plan = model.plan {
+                        if !plan.isClosed && plan.end > Date() {
+                            Button("تأخرت؟ أعد توزيع المتبقي", systemImage: "arrow.triangle.2.circlepath") { model.replanRemaining() }
+                        }
+                        Button("سجل اليوم", systemImage: "clock.arrow.circlepath") { showingDayRecord = true }
+                        Button("عبادات اليوم", systemImage: "moon.stars") { showingRoutines = true }
+                        Button("احفظ اليوم كقالب", systemImage: "square.and.arrow.down") {
+                            templateName = ""
+                            namingTemplate = true
+                        }
+                        if !plan.isClosed {
+                            Button("إقفال اليوم", systemImage: "moon.zzz") { closingPlan = plan }
                         }
                     }
+                    Button("المنبهات", systemImage: "alarm") { showingAlarms = true }
                 }
             }
             .task(id: model.plan?.dayEnd) {
@@ -142,12 +123,6 @@ struct TodayView: View {
             }
             .sheet(isPresented: $showingRoutines) {
                 RoutineChecklistView(title: "عبادات اليوم", items: model.state.dailyRoutines).yawmiEnvironment(model)
-            }
-            .sheet(isPresented: $showingWeeklyProgress) {
-                NavigationStack { WeeklyProgressView().yawmiEnvironment(model) }
-            }
-            .sheet(isPresented: $showingTravel) {
-                TravelHubSheet().yawmiEnvironment(model)
             }
             .sheet(item: $closingPlan) { plan in
                 CloseDayView(plan: plan).yawmiEnvironment(model)
@@ -172,9 +147,7 @@ struct TodayView: View {
             let current = blocks.filter { $0.start <= context.date && $0.end > context.date }
             let next = blocks.first { $0.start > context.date }
             HStack(spacing: 8) {
-                if plan.isClosed {
-                    Text("أقفلت اليوم").foregroundStyle(.secondary)
-                } else if !current.isEmpty {
+                if !current.isEmpty {
                     Text("الآن").foregroundStyle(.secondary)
                     Text(current.map { $0.title }.joined(separator: "، ")).fontWeight(.semibold).lineLimit(1)
                 } else if let next {
@@ -184,7 +157,7 @@ struct TodayView: View {
                     Text("لا شيء مجدول بعد الآن").foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
-                if let next, current.isEmpty, !plan.isClosed {
+                if let next, current.isEmpty {
                     Text(Fmt.time(next.start))
                         .fontWeight(.semibold)
                         .monospacedDigit()
@@ -249,8 +222,8 @@ struct TodayView: View {
                 Text(model.state.settings.travel.isActive ? "يوم سفر خفيف ومستمر" : "ابدأ يومك")
                     .font(.title2.bold())
                 Text(model.state.settings.travel.isActive
-                     ? "حافظ على أقل القليل من شريط «قليل مستمر» بالأعلى، أو ابدأ خطة ليومك إن رغبت بترتيب أوقاتك."
-                     : "اختر مهام اليوم، وحدّد مددها، وتأكّد أن الوقت يكفي، ثم نوزّعها لك.")
+                     ? "قليل مستمر خير من كثير منقطع."
+                     : "اختر مهامك، ونوزّعها على وقتك.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 32)
@@ -260,17 +233,6 @@ struct TodayView: View {
                     Text("يوم جديد").font(.headline).frame(maxWidth: 220).padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
-                if !model.state.settings.travel.isActive {
-                    Button {
-                        showingTravel = true
-                    } label: {
-                        Label("مسافر؟ فعّل وضع السفر والقصر والجمع", systemImage: "airplane")
-                            .font(.subheadline)
-                    }
-                }
-                if model.needsReview {
-                    Button("راجع قوائم الأسبوع أولًا") { model.showReview = true }
-                }
             }
             .frame(maxWidth: .infinity)
             .padding(.bottom, 24)
@@ -415,12 +377,12 @@ struct DayWindowEditor: View {
             Form {
                 DatePicker("يبدأ يومك", selection: $start, displayedComponents: .hourAndMinute)
                 DatePicker("وقت النوم", selection: $end, displayedComponents: .hourAndMinute)
-                Text(summary).foregroundStyle(.secondary)
+                LabeledContent("طول يومك", value: Fmt.duration(DayMath.minutes(from: normalized.0, to: normalized.1)))
                 if !model.state.accountability.active.isEmpty {
                     Section {
                         DatePicker("محاسبة اليوم", selection: $account, displayedComponents: .hourAndMinute)
                     } footer: {
-                        Text("لهذا اليوم وحده. وفي الجدول اضغط عليها مطولًا ثم اسحبها. موعدها اليومي في الإعدادات.")
+                        Text("لهذا اليوم وحده. موعدها اليومي في الإعدادات.")
                     }
                 }
                 let affected = model.affectedByWindow(start: normalized.0, end: normalized.1)
@@ -466,10 +428,6 @@ struct DayWindowEditor: View {
         return (s, AppModel.endAfter(start: s, minute: end.minuteOfDay))
     }
 
-    private var summary: String {
-        let (s, e) = normalized
-        return "من \(Fmt.time(s)) إلى \(Fmt.time(e)) (\(Fmt.duration(DayMath.minutes(from: s, to: e))))"
-    }
 }
 
 struct SleepCheckRow: View {

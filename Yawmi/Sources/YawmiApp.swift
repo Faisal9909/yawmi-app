@@ -62,8 +62,8 @@ struct RootView: View {
             ListsView()
                 .tabItem { Label("القوائم", systemImage: "checklist") }
                 .tag(1)
-            AssistantView(chat: model.assistant)
-                .tabItem { Label("Claude", systemImage: "sparkles") }
+            BudgetView()
+                .tabItem { Label("الميزانية", systemImage: "banknote") }
                 .tag(2)
         }
         .sheet(isPresented: $model.showQuickAdd) {

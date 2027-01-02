@@ -1,7 +1,7 @@
 import SwiftUI
 
 // تبويب «المهم»: قائمة تشييك بسيطة لما يهم اليوم، بلا جدول زمني.
-// العادات (بأقل القليل)، ومهام اليوم، والعبادات، ومراجعة الأسبوع عند حلولها.
+// المحاسبة، ثم العادات (بأقل القليل)، ثم مهام اليوم.
 
 struct ImportantChecklistView: View {
     @EnvironmentObject private var model: AppModel
@@ -46,17 +46,6 @@ struct ImportantChecklistView: View {
 
                 summary
 
-                if model.needsReview {
-                    Section {
-                        Button {
-                            model.showReview = true
-                        } label: {
-                            row(title: "راجع قوائم الأسبوع", detail: "أسبوع جديد", done: false, tint: .yellow)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
                 if !habits.isEmpty {
                     Section("العادات") {
                         ForEach(habits) { habitRow($0) }
@@ -86,12 +75,6 @@ struct ImportantChecklistView: View {
             }
             }
             .navigationTitle("المهم")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu { ReviewMenuItems() } label: { Image(systemName: "ellipsis.circle") }
-                        .accessibilityLabel("خيارات المراجعة")
-                }
-            }
             .overlay(alignment: .bottom) {
                 UndoToast().animation(.spring, value: model.undo?.id)
             }

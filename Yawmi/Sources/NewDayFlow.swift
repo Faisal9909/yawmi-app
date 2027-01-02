@@ -43,7 +43,7 @@ struct NewDayFlow: View {
         let ids: [UUID]
     }
 
-    @State private var step = 0
+    @State private var step: Int
     @State private var startTime = Date()
     @State private var endTime = Date()
     @State private var choices: [UUID: Choice] = [:]
@@ -57,6 +57,11 @@ struct NewDayFlow: View {
     @State private var suggestedTimes: [UUID: Int] = [:]
     @State private var minimumTasks: Set<UUID> = []
     @State private var minimumMode = false
+
+    init(step: Int = 0, onCommit: @escaping (AppState) -> Bool) {
+        _step = State(initialValue: step)
+        self.onCommit = onCommit
+    }
 
     var body: some View {
         NavigationStack {
@@ -217,19 +222,6 @@ struct NewDayFlow: View {
         Scheduler.distribute(candidates, window: window, busy: model.busy(in: window), gap: model.gap)
     }
 
-    struct PreviewEvent: Identifiable {
-        let id: String
-        let title: String
-        let start: Date
-        let end: Date
-    }
-
-    private var previewEvents: [PreviewEvent] {
-        let tasks = preview.placed.map { PreviewEvent(id: "\($0.taskID)-\($0.isTravel)-\($0.isBefore)", title: $0.title, start: $0.start, end: $0.end) }
-        let prayers = model.prayers(in: window).map { PreviewEvent(id: "prayer-\($0.id)", title: "صلاة \($0.title)", start: $0.start, end: $0.end) }
-        return (tasks + prayers).sorted { $0.start < $1.start }
-    }
-
     private var suggested: [UUID] {
         Scheduler.suggestRemovals(candidates, shortage: -diff, gap: model.gap)
     }
@@ -238,7 +230,6 @@ struct NewDayFlow: View {
 
     private var windowStep: some View {
         let w = window
-        let prayers = model.prayers(in: w)
         return Form {
             if model.state.settings.travel.isActive {
                 let travel = model.state.settings.travel
@@ -302,7 +293,8 @@ struct NewDayFlow: View {
                     }
                 }
             }
-            if let pattern = model.state.personal.suggestedWindow(on: selectedDay) {
+            if let pattern = model.state.personal.suggestedWindow(on: selectedDay),
+               pattern.start != startTime.minuteOfDay || pattern.end != endTime.minuteOfDay {
                 Section("اقتراح من نمطك") {
                     Button("استخدم أوقاتك المعتادة لهذا اليوم") {
                         startTime = DayMath.at(minute: pattern.start, on: selectedDay)
@@ -316,16 +308,7 @@ struct NewDayFlow: View {
                 DatePicker("تاريخ اليوم", selection: $selectedDay, displayedComponents: .date)
                 DatePicker("يبدأ يومك", selection: $startTime, displayedComponents: .hourAndMinute)
                 DatePicker("وقت النوم", selection: $endTime, displayedComponents: .hourAndMinute)
-            } footer: {
-                Text("لا يُحفظ شيء قبل اعتماد الخطة.")
-            }
-            Section {
-                LabeledContent("المدة", value: Fmt.duration(w.minutes))
-                LabeledContent("من", value: "\(Fmt.day(w.start)) \(Fmt.time(w.start))")
-                LabeledContent("إلى", value: "\(Fmt.day(w.end)) \(Fmt.time(w.end))")
-                if !prayers.isEmpty {
-                    LabeledContent("الصلوات", value: prayers.map { $0.title }.joined(separator: "، "))
-                }
+                LabeledContent("طول يومك", value: Fmt.duration(w.minutes))
                 if let check = model.sleepCheck(bedtime: w.end) {
                     SleepCheckRow(check: check)
                 }
@@ -337,8 +320,8 @@ struct NewDayFlow: View {
 
     private var pickStep: some View {
         List {
-            Section {
-                Toggle("وضع أقل القليل (قليل مستمر)", isOn: Binding(
+            if sections.contains(where: { $0.ids.contains { model.state.task($0)?.isRecurring == true } }) {
+                Toggle("أقل القليل لكل العادات", isOn: Binding(
                     get: { minimumMode },
                     set: { enabled in
                         minimumMode = enabled
@@ -376,7 +359,7 @@ struct NewDayFlow: View {
                     t.duration = 60
                     newAppointment = t
                 } label: {
-                    Label("موعد ثابت جديد (مع تنقل قبله وبعده)", systemImage: "calendar.badge.clock")
+                    Label("موعد ثابت", systemImage: "calendar.badge.clock")
                 }
             }
             if sections.isEmpty {
@@ -493,24 +476,29 @@ struct NewDayFlow: View {
                     }
                 }
             }
-            pickButton("أنجزتها", system: "checkmark", on: false, tint: .green) {
-                let key = dayKey
-                let useMin = isMinimum || (t.isRecurring && minimumMode)
-                model.update { $0.complete(taskID: t.id, dayKey: key, usedMinimum: useMin) }
-                choices[t.id] = nil
-                minimumTasks.remove(t.id)
-            }
-            if t.isRecurring {
-                pickButton("تخطَّ", system: "xmark", on: false, tint: .gray) {
-                    choices[t.id] = .skip
+            Menu {
+                Button("أنجزتها", systemImage: "checkmark") {
+                    let key = dayKey
+                    let useMin = isMinimum || (t.isRecurring && minimumMode)
+                    model.update { $0.complete(taskID: t.id, dayKey: key, usedMinimum: useMin) }
+                    choices[t.id] = nil
                     minimumTasks.remove(t.id)
                 }
-            } else {
-                pickButton("لاحقًا", system: "clock.arrow.circlepath", on: false, tint: .brown) {
-                    model.move(t.id, to: .later)
-                    choices[t.id] = nil
+                if t.isRecurring {
+                    Button("تخطَّ اليوم", systemImage: "xmark") {
+                        choices[t.id] = .skip
+                        minimumTasks.remove(t.id)
+                    }
+                } else {
+                    Button("انقلها إلى «لاحقًا»", systemImage: "clock.arrow.circlepath") {
+                        model.move(t.id, to: .later)
+                        choices[t.id] = nil
+                    }
                 }
+            } label: {
+                Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(minWidth: 32, minHeight: 44).contentShape(Rectangle())
             }
+            .accessibilityLabel("خيارات \(t.title)")
         }
         .padding(.vertical, 2)
         .listRowBackground(isToday ? (isMinimum ? Color.teal.opacity(0.10) : Color.orange.opacity(0.12)) : nil)
@@ -559,15 +547,14 @@ struct NewDayFlow: View {
     private var fitStep: some View {
         let d = diff
         let sug = Set(suggested)
+        let schedule = preview
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     if preview.unplaced.isEmpty {
-                        Text("يمكن جدولة جميع المهام المختارة").font(.title2.bold()).foregroundStyle(.green)
-                        Text("راجع الأوقات قبل اعتماد الخطة.").font(.headline)
+                        Text("وقتك يكفي كل المهام").font(.title2.bold()).foregroundStyle(.green)
                     } else {
-                        Text("بعض المهام تحتاج قرارًا").font(.title2.bold()).foregroundStyle(.orange)
-                        Text("ستبقى \(Fmt.num(preview.unplaced.count)) مهام دون جدولة، مع توضيح السبب.").font(.headline)
+                        Text("مهام لن تُجدول: \(Fmt.num(preview.unplaced.count))").font(.title2.bold()).foregroundStyle(.orange)
                     }
                     Text("المتاح \(Fmt.duration(availableMinutes)) بعد الصلوات، والمهام تحتاج \(Fmt.duration(neededMinutes)) مع التنقل.")
                         .font(.caption)
@@ -593,42 +580,32 @@ struct NewDayFlow: View {
                 }
             }
             Section("مهام اليوم") {
-                ForEach(picked, id: \.self) { id in
+                ForEach(byTime(schedule), id: \.self) { id in
                     if let t = model.state.task(id) {
-                        fitRow(t, suggested: sug.contains(id))
-                    }
-                }
-            }
-            Section("معاينة الجدول مع الصلاة والتنقل") {
-                if previewEvents.isEmpty { Text("لا توجد عناصر في الجدول بعد.").foregroundStyle(.secondary) }
-                ForEach(previewEvents) { event in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(event.title)
-                        Text(Fmt.range(event.start, event.end)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            if !preview.unplaced.isEmpty {
-                Section("ستبقى دون جدولة") {
-                    ForEach(preview.unplaced, id: \.taskID) { candidate in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(candidate.title)
-                            Text(preview.reasons[candidate.taskID] ?? "لا يوجد فراغ مناسب.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+                        fitRow(t, suggested: sug.contains(id), schedule: schedule)
                     }
                 }
             }
             if model.plan != nil {
                 Section {
-                    Text("اعتماد هذه الخطة يستبدل الجدول الحالي. تحتفظ الصفحة الرئيسية بالخطة السابقة لاستعادتها، ولا تلغي الاستعادة إنجاز المهام أو تعديلاتها.")
-                        .font(.callout)
+                    Text("اعتمادها يستبدل جدولك الحالي، ويمكنك استعادته من «اليوم».")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
     }
 
-    private func fitRow(_ t: TaskItem, suggested: Bool) -> some View {
+    /// المجدول بترتيب وقته، ثم ما لم يُجدول، ثم ما استبعدته
+    private func byTime(_ schedule: ScheduleResult) -> [UUID] {
+        let times = Dictionary(schedule.placed.filter { !$0.isTravel }.map { ($0.taskID, $0.start) }, uniquingKeysWith: min)
+        return picked.enumerated().sorted { a, b in
+            let x = times[a.element] ?? (removed.contains(a.element) ? .distantFuture : window.end)
+            let y = times[b.element] ?? (removed.contains(b.element) ? .distantFuture : window.end)
+            return x == y ? a.offset < b.offset : x < y
+        }.map(\.element)
+    }
+
+    private func fitRow(_ t: TaskItem, suggested: Bool, schedule: ScheduleResult) -> some View {
         let isOut = removed.contains(t.id)
         let m = minutesFor(t.id)
         return HStack(spacing: 8) {
@@ -642,9 +619,14 @@ struct NewDayFlow: View {
             .buttonStyle(.borderless)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).strikethrough(isOut).lineLimit(2)
+                if let event = schedule.placed.first(where: { $0.taskID == t.id && !$0.isTravel }) {
+                    Text(Fmt.range(event.start, event.end)).font(.caption).foregroundStyle(.secondary)
+                } else if !isOut {
+                    Text(schedule.reasons[t.id] ?? "لا يوجد فراغ مناسب.").font(.caption).foregroundStyle(.orange)
+                }
                 if t.isRecurring && !isOut {
                     let isMin = minimumTasks.contains(t.id)
-                    Button(isMin ? "أقل القليل · \(model.state.minimumSummary(of: t)) (اضغط للعودة للكامل)"
+                    Button(isMin ? "ارجع إلى المدة الكاملة"
                                  : "بدّل إلى أقل القليل (\(Fmt.duration(model.state.resolvedMinimumDuration(of: t))))") {
                         if isMin {
                             minimumTasks.remove(t.id)

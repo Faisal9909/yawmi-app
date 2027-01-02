@@ -546,6 +546,7 @@ struct AppState: Codable, Equatable {
     var goals: [Goal] = []
     var accountability = Accountability()
     var focus = PrayerFocus()
+    var budget = Budget()
     /// ملاحظات «بيننا» التي وصلت ونصها، حتى لا يعود ما أُنجز أو حُذف
     var baynanaNotes: [UUID: String] = [:]
 
@@ -570,7 +571,7 @@ extension Palette {
 }
 
 extension AppState {
-    enum CodingKeys: String, CodingKey { case version, lists, tasks, settings, plan, previousPlan, personal, outcomes, goals, accountability, focus, baynanaNotes }
+    enum CodingKeys: String, CodingKey { case version, lists, tasks, settings, plan, previousPlan, personal, outcomes, goals, accountability, focus, budget, baynanaNotes }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -585,6 +586,7 @@ extension AppState {
             goals: c.value(.goals, []),
             accountability: c.value(.accountability, Accountability()),
             focus: c.value(.focus, PrayerFocus()),
+            budget: c.value(.budget, Budget()),
             baynanaNotes: c.value(.baynanaNotes, [:])
         )
     }

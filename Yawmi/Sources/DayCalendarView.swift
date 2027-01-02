@@ -676,7 +676,6 @@ struct BlockSheet: View {
             Form {
                 Section {
                     Text(block.title).font(.headline)
-                    Text(Fmt.range(block.start, block.end)).foregroundStyle(.secondary)
                     if !block.isTravel && block.start > Date() {
                         Button { showingAlarm = true } label: {
                             Label("اضبط منبهًا لهذا الموعد", systemImage: "alarm")
@@ -688,7 +687,7 @@ struct BlockSheet: View {
                 }
                 Section("الوقت") {
                     DatePicker("يبدأ", selection: $start, displayedComponents: .hourAndMinute)
-                    Text("هذا التعديل يخص اليوم فقط. يمكنك تداخل المهام يدويًا؛ قيود التداخل تطبق عند التوزيع التلقائي.")
+                    Text("هذا التعديل يخص اليوم فقط.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("المدة") {

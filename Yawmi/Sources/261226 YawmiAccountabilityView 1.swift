@@ -58,16 +58,15 @@ struct AccountabilitySection: View {
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                HStack(spacing: 8) {
+                if streak > 0 {
                     HStack(spacing: 3) {
                         Image(systemName: "flame.fill")
                         Text(Fmt.num(streak)).monospacedDigit()
                     }
-                    .foregroundStyle(streak > 0 ? Color.orange : Color.secondary)
-                    Text(answer == .done ? "تم" : answer == .missed ? "لم يتم" : "بلا إجابة")
-                        .foregroundStyle(answer == .done ? Color.green : answer == .missed ? Color.red : Color.secondary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("الستريك \(Fmt.num(streak))")
                 }
-                .font(.caption.weight(.semibold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
