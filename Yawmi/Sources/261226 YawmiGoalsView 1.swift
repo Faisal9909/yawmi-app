@@ -8,8 +8,7 @@ struct GoalsView: View {
 
     private var untracked: [TaskItem] {
         let used = Set(model.state.goals.compactMap(\.taskID))
-        guard let daily = model.state.listID(.daily) else { return [] }
-        return model.state.openTasks(in: daily).filter { $0.isRecurring && !used.contains($0.id) }
+        return model.state.tasks.filter { $0.recurrence.kind == .daily && !used.contains($0.id) }
     }
 
     var body: some View {
@@ -20,7 +19,7 @@ struct GoalsView: View {
                         Text("اختر عادة لتتبعها، أو أضف هدفًا بموعد من زر +.")
                             .foregroundStyle(.secondary)
                     }
-                    Section("من «كل يوم»") {
+                    Section("من مهامك اليومية") {
                         ForEach(untracked) { task in
                             Button { model.update { $0.trackDaily(task) } } label: {
                                 Label(task.title, systemImage: "plus.circle")

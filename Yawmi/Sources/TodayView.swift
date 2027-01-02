@@ -14,8 +14,6 @@ struct TodayView: View {
     @State private var closingPlan: DayPlan?
     @State private var namingTemplate = false
     @State private var templateName = ""
-    /// الرجوع للتطبيق يعيد قراءة ملاحظات «بيننا»
-    @Environment(\.scenePhase) private var phase
     @AppStorage("calendarHintSeen") private var calendarHintSeen = false
 
     var body: some View {
@@ -25,10 +23,6 @@ struct TodayView: View {
                     YawmiNextAlarmButton(isShowingSheet: showingAlarms) { showingAlarms = true }
                 }
                 TravelBannerView()
-                // «بيننا» يظهر فقط إذا وصلت منه بنود مفتوحة
-                if phase != .background, BaynanaTodayItem.hasOpenItems {
-                    BaynanaTodaySection()
-                }
                 SyncCard(sync: model.sync)
                 PrayerFocusCard()
                 AccountTaskCard()

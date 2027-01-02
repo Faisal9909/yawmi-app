@@ -167,6 +167,7 @@ final class AppModel: ObservableObject {
 
     func becameActive() {
         reloadFromDisk()
+        refreshBaynana()
         if let target = Store.consumeQuickAddRequest() {
             quickAddTarget = target
             showQuickAdd = true
@@ -920,7 +921,7 @@ final class AppModel: ObservableObject {
     }
 
     func deleteList(_ id: UUID) {
-        guard state.list(id)?.kind == .custom else { return }
+        guard state.list(id)?.kind.canDelete == true else { return }
         let fallback = state.listID(.week)
         update { s in
             s.lists.removeAll { $0.id == id }

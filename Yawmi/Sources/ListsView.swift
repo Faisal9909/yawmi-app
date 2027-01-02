@@ -91,7 +91,7 @@ struct ListsView: View {
                             Menu {
                                 Button("ترتيب المهام") { orderingList = list }
                                 Button("تعديل القائمة") { editingList = list }
-                                if list.kind == .custom {
+                                if list.kind.canDelete {
                                     Button("حذف القائمة", role: .destructive) { confirmDeleteList = list }
                                 }
                             } label: {
@@ -584,7 +584,7 @@ struct WeeklyProgressView: View {
             Section("الاستمرارية (قليل مستمر)") {
                 let recurring = model.state.tasks.filter(\.isRecurring)
                 if recurring.isEmpty {
-                    Text("أضف مهامًا في «كل يوم» لتتبع استمراريتها هنا.").foregroundStyle(.secondary)
+                    Text("أضف مهامًا تتكرر يوميًا لتتبع استمراريتها هنا.").foregroundStyle(.secondary)
                 } else {
                     ForEach(recurring) { task in
                         let c = model.state.continuity(for: task.id)

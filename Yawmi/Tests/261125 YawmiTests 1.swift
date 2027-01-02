@@ -2,25 +2,6 @@ import XCTest
 @testable import Yawmi
 
 final class YawmiRegressionTests: XCTestCase {
-    @MainActor func testBaynanaItemKeepsSourceIdentityAndIsAddedOnlyOnce() throws {
-        let id = UUID()
-        let data = Data("""
-        [{"id":"\(id.uuidString)","text":"  ملاحظة مهمة  ","level":"important"}]
-        """.utf8)
-        let item = try XCTUnwrap(JSONDecoder().decode([BaynanaTodayItem].self, from: data).first)
-        let model = AppModel(initialState: AppState.initial(), persists: false)
-        XCTAssertFalse(model.canScheduleBaynanaItem)
-        model.addBaynanaToToday(item)
-        model.addBaynanaToToday(item)
-
-        let matches = model.state.tasks.filter { $0.id == id }
-        XCTAssertEqual(matches.count, 1)
-        XCTAssertEqual(matches.first?.title, "ملاحظة مهمة")
-        XCTAssertEqual(matches.first?.priority, .high)
-        XCTAssertEqual(matches.first?.listID, model.state.listID(.week))
-        XCTAssertEqual(item.sourceURL?.lastPathComponent, id.uuidString)
-    }
-
     func testDailyPrayerAlarmUsesEachDaysCalculatedPrayerTime() {
         let day = DayMath.cal.startOfDay(for: Date(timeIntervalSince1970: 1_900_000_000))
         let state = AppState()

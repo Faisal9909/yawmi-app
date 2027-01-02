@@ -122,6 +122,8 @@ enum ListKind: String, Codable, CaseIterable, Identifiable {
     }
     /// هل تظهر مهامها خيارات في «يوم جديد»؟
     var showsInNewDay: Bool { self != .later }
+    /// «هذا الأسبوع» و«لاحقًا» أساسيتان، ومهام القائمة المحذوفة تنتقل إلى الأولى
+    var canDelete: Bool { self == .custom || self == .daily }
 }
 
 struct TaskList: Identifiable, Codable, Hashable {
@@ -544,6 +546,8 @@ struct AppState: Codable, Equatable {
     var goals: [Goal] = []
     var accountability = Accountability()
     var focus = PrayerFocus()
+    /// ملاحظات «بيننا» التي وصلت ونصها، حتى لا يعود ما أُنجز أو حُذف
+    var baynanaNotes: [UUID: String] = [:]
 
     static func initial() -> AppState {
         var s = AppState()
@@ -566,7 +570,7 @@ extension Palette {
 }
 
 extension AppState {
-    enum CodingKeys: String, CodingKey { case version, lists, tasks, settings, plan, previousPlan, personal, outcomes, goals, accountability, focus }
+    enum CodingKeys: String, CodingKey { case version, lists, tasks, settings, plan, previousPlan, personal, outcomes, goals, accountability, focus, baynanaNotes }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -580,7 +584,8 @@ extension AppState {
             outcomes: c.value(.outcomes, [:]),
             goals: c.value(.goals, []),
             accountability: c.value(.accountability, Accountability()),
-            focus: c.value(.focus, PrayerFocus())
+            focus: c.value(.focus, PrayerFocus()),
+            baynanaNotes: c.value(.baynanaNotes, [:])
         )
     }
 }

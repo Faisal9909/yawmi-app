@@ -442,7 +442,7 @@ private struct ReviewReader {
             }
             listID = id
             if delete {
-                guard state.lists[i].kind == .custom else {
+                guard state.lists[i].kind.canDelete else {
                     problems.append(.init(line: "## " + raw, reason: "هذه قائمة أساسية لا تُحذف"))
                     return
                 }

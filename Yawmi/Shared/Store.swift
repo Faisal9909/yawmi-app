@@ -152,7 +152,8 @@ extension AppState {
             version = 8
             changed = true
         }
-        for k in [ListKind.daily, .week, .later] where !lists.contains(where: { $0.kind == k }) {
+        // «كل يوم» يمكن حذفها، فلا تعود وحدها
+        for k in [ListKind.week, .later] where !lists.contains(where: { $0.kind == k }) {
             if let l = AppState.standardLists().first(where: { $0.kind == k }) {
                 lists.append(l)
                 changed = true
