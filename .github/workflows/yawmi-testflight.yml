@@ -82,6 +82,9 @@ jobs:
           unzip -q -o *.ipa -d ipa
           codesign -d --entitlements :- ipa/Payload/*.app || true
           codesign -d --entitlements :- ipa/Payload/*.app/PlugIns/*.appex || true
+          # الربط مع «بيننا» لا يعمل بلا هذه الصلاحية
+          codesign -d --entitlements :- ipa/Payload/*.app 2>/dev/null | grep -q "3YD9HVBSBL.com.alasbali.shared" \
+            || { echo "::error::Yawmi is missing the shared keychain group"; exit 1; }
 
       - name: Upload to TestFlight
         run: |

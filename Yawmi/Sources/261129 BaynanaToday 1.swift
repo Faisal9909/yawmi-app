@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftUI
 
 struct BaynanaTodayItem: Decodable, Identifiable {
@@ -20,10 +21,24 @@ struct BaynanaTodayItem: Decodable, Identifiable {
 
     var sourceURL: URL? { URL(string: "baynana://note/\(id.uuidString)") }
 
+    /// بيانات Keychain تبقى بعد حذف «بيننا»، فلا تُعرض إلا وهو مثبت.
+    @MainActor static var hasOpenItems: Bool {
+        guard let url = URL(string: "baynana://home"), UIApplication.shared.canOpenURL(url) else { return false }
+        return load()?.isEmpty == false
+    }
+
     static func load() -> [Self]? {
-        guard let directory = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: "group.com.alasbali.baynana-yawmi"
-        ), let data = try? Data(contentsOf: directory.appendingPathComponent("open-notes-v1.json")) else { return nil }
+        // «بيننا» يكتب ملاحظاته المفتوحة في Keychain مشترك بين تطبيقات الحساب نفسه.
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "baynana-open-notes",
+            kSecAttrAccount as String: "v1",
+            kSecAttrAccessGroup as String: "3YD9HVBSBL.com.alasbali.shared",
+            kSecReturnData as String: true
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
         return try? JSONDecoder().decode([Self].self, from: data)
     }
 }

@@ -33,6 +33,10 @@ targets:
     entitlements:
       path: Support/Yawmi.entitlements
       properties:
+        # مجموعة التطبيق أولًا لتبقى الافتراضية، والثانية للربط مع «بيننا»
+        keychain-access-groups:
+          - 3YD9HVBSBL.com.alasbali.yawmi
+          - 3YD9HVBSBL.com.alasbali.shared
         com.apple.security.application-groups:
           - group.com.alasbali.yawmi
     info:
@@ -54,6 +58,8 @@ targets:
           - CFBundleURLName: com.alasbali.yawmi
             CFBundleURLSchemes:
               - yawmi
+        LSApplicationQueriesSchemes:
+          - baynana
         NSLocationWhenInUseUsageDescription: نحدّد موقعك مرة واحدة لحساب أوقات الصلاة.
         NSSupportsLiveActivities: true
         NSAlarmKitUsageDescription: يضبط «يومي» منبهات النظام للصلوات والمواعيد التي تختارها.

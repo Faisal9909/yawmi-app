@@ -24,7 +24,7 @@ struct TodayView: View {
                 }
                 TravelBannerView()
                 // «بيننا» يظهر فقط إذا وصلت منه بنود مفتوحة
-                if BaynanaTodayItem.load()?.isEmpty == false {
+                if BaynanaTodayItem.hasOpenItems {
                     BaynanaTodaySection()
                 }
                 SyncCard(sync: model.sync)
